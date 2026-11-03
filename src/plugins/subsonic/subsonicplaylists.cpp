@@ -492,6 +492,14 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                 }
             }
 
+            // The enabled library tracks by path, built once for all of this sync's playlists
+            auto tracksByPath = std::make_shared<std::unordered_map<QString, Track>>();
+            for(const Track& track : m_library->libraryTracks()) {
+                if(track.isEnabled()) {
+                    tracksByPath->emplace(track.filepath(), track);
+                }
+            }
+
             for(const auto& value : toArray(response->value("playlists"_L1).toObject().value("playlist"_L1))) {
                 const QString id = value.toObject().value("id"_L1).toVariant().toString();
                 serverKeys.emplace(keyPrefix + id);
@@ -510,7 +518,7 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                     params.addQueryItem(u"romanization"_s, u"both"_s);
                 }
                 m_provider->call(libraryPath, u"getPlaylist"_s, params,
-                                 [this, libraryPath, key = QString{keyPrefix + id}](
+                                 [this, libraryPath, tracksByPath, key = QString{keyPrefix + id}](
                                      std::optional<QJsonObject> playlistResponse, ApiError playlistError) {
                                      if(!playlistResponse) {
                                          logError(u"getPlaylist"_s, playlistResponse, playlistError);
@@ -535,14 +543,16 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                                            });
 
                                      // Library tracks first, then the entries the playlist has, which may be
-                                     // library tracks from before a fetch that has not finished
-                                     std::unordered_map<QString, Track> tracksByPath;
-                                     for(const Track& track : m_library->libraryTracks()) {
-                                         tracksByPath.emplace(track.filepath(), track);
-                                     }
+                                     // library tracks from before a fetch that has not finished. Disabled tracks
+                                     // are skipped: a scan disables songs that left the server's library, which
+                                     // its playlists still stream, so those are built from the server's answer.
+                                     const auto& libraryByPath = *tracksByPath;
+                                     std::unordered_map<QString, Track> entriesByPath;
                                      if(existing != playlists.cend()) {
                                          for(const Track& track : (*existing)->tracks()) {
-                                             tracksByPath.emplace(track.filepath(), track);
+                                             if(track.isEnabled()) {
+                                                 entriesByPath.emplace(track.filepath(), track);
+                                             }
                                          }
                                      }
 
@@ -550,9 +560,13 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                                      TrackList tracks;
                                      for(const auto& entry : toArray(playlist.value("entry"_L1))) {
                                          Track track = songToTrack(entry.toObject(), libraryPath);
-                                         if(const auto it = tracksByPath.find(track.filepath());
-                                            it != tracksByPath.cend()) {
+                                         if(const auto it = libraryByPath.find(track.filepath());
+                                            it != libraryByPath.cend()) {
                                              tracks.push_back(it->second);
+                                         }
+                                         else if(const auto entryIt = entriesByPath.find(track.filepath());
+                                                 entryIt != entriesByPath.cend()) {
+                                             tracks.push_back(entryIt->second);
                                          }
                                          else {
                                              track.generateHash();

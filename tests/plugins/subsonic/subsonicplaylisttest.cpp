@@ -646,4 +646,43 @@ TEST_F(SubsonicPlaylistTest, ResultsPlaylistsWithAServerLinkStayOnThisMachine)
     EXPECT_FALSE(m_server->changed());
     EXPECT_EQ(2, m_server->playlists.size());
 }
+TEST_F(SubsonicPlaylistTest, SongsThatLeftTheLibraryStreamFromTheServer)
+{
+    addServer();
+    auto* playlist = playlistNamed(u"Mix"_s);
+    ASSERT_NE(nullptr, playlist);
+
+    // A scan disables a song the server no longer lists in its library; its playlist still has it
+    Track disabled = libraryTrack(m_libraryPath, 2);
+    disabled.setLibraryId(-1);
+    disabled.setIsEnabled(false);
+    m_library->setLibraryTracks({libraryTrack(m_libraryPath, 1), libraryTrack(m_libraryPath, 3)});
+    m_library->emitTracksUpdatedForTests({disabled});
+    ASSERT_TRUE(waitFor([playlist]() { return !playlist->tracks().at(1).isEnabled(); }));
+
+    sync();
+    ASSERT_EQ(2, playlist->trackCount());
+    EXPECT_TRUE(playlist->tracks().at(1).isEnabled());
+    EXPECT_EQ(m_libraryPath + u"/song/2"_s, playlist->tracks().at(1).filepath());
+    EXPECT_FALSE(m_server->changed());
+}
+
+TEST_F(SubsonicPlaylistTest, SyncingALargeLibraryIsQuick)
+{
+    std::vector<int> songs(6000);
+    std::iota(songs.begin(), songs.end(), 1);
+    for(int id{1}; id <= 20; ++id) {
+        m_server->playlists[QString::number(id)]
+            = {.name = u"Mix %1"_s.arg(id), .songs = songNumbers((id * 200) + 1, (id * 200) + 200)};
+    }
+    m_server->playlists[u"21"_s] = {.name = u"Liked"_s, .songs = songNumbers(1, 1500)};
+    addAccount(songs);
+
+    QElapsedTimer timer;
+    timer.start();
+    sync();
+    sync();
+    EXPECT_LT(timer.elapsed(), 3000);
+    EXPECT_EQ(1500, playlistNamed(u"Liked"_s)->trackCount());
+}
 } // namespace Fooyin::Testing
