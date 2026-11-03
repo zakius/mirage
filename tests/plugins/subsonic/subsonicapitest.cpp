@@ -247,4 +247,9 @@ TEST(SubsonicApiTest, ReadsRadioSourcesAndStations)
     EXPECT_TRUE(options.stations.back().periods.isEmpty());
     EXPECT_TRUE(Subsonic::radioOptions(response("{}")).sources.empty());
 }
+
+TEST(SubsonicApiTest, RequestsGiveUpOnAServerThatStopsAnswering)
+{
+    EXPECT_EQ(60'000, Subsonic::apiRequest(QUrl{u"https://music.test/rest/search3"_s}).transferTimeout());
+}
 } // namespace Fooyin::Testing

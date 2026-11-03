@@ -54,6 +54,8 @@ public:
     void syncPlaylists(const QString& libraryPath);
     //! Sets how long after the last edit the edits are sent, one second by default.
     void setPushDelay(std::chrono::milliseconds delay);
+    //! Sets how often the playlists of every server are synced again, five minutes by default.
+    void setResyncInterval(std::chrono::milliseconds interval);
 
 private:
     void playlistEdited(Playlist* playlist);
@@ -61,6 +63,7 @@ private:
     void playlistRemoved(const Playlist* playlist);
     void serverRemoved(const QString& libraryPath);
     void pushPlaylists();
+    void syncAllPlaylists();
     //! Replaces the entries of the server playlist @p key with @p songIds.
     void sendEntries(const QString& key, const QStringList& songIds, ResponseCallback done);
     void deletePlaylist(const QString& key);
@@ -81,6 +84,7 @@ private:
     //! Mirrored playlists removed locally and not yet deleted on the server.
     std::set<QString> m_pendingDeletes;
     QTimer m_pushTimer;
+    QTimer m_resyncTimer;
     //! Playlists being created on the server.
     std::set<UId> m_uploadingPlaylists;
     //! Counts links of new playlists; a sync started before a playlist was linked does not know it.

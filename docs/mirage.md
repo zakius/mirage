@@ -226,7 +226,10 @@ Subsonic API documentation.
     not show them.
 - **Ratings and stars.** On `tracksStatsChanged`: a rating change calls `setRating`, rounded to 1–5 stars, or 0 to
   clear. A love change calls `star` or `unstar`.
-- **Playlists.** After each sync, `getPlaylists` and `getPlaylist` for each one. Each server playlist becomes a fooyin
+- **Playlists.** On start, once the stored playlists and tracks are loaded, every five minutes, and after each library
+  sync, `getPlaylists` and `getPlaylist` for each one. The start does not wait for the library fetch, which takes
+  minutes on large servers: songs the library lacks become tracks built from `getPlaylist`'s entries, and the sync after
+  the fetch replaces them with the library's tracks. Each server playlist becomes a fooyin
   playlist, matched by a `SubsonicPlaylist` extra property, and is created, renamed, replaced or removed to match.
   Edits in fooyin go back to the server one second after the last change: track changes through `createPlaylist` with
   `playlistId` (which replaces the entries), renames through `updatePlaylist`, and removal through `deletePlaylist`.
@@ -251,7 +254,10 @@ Subsonic API documentation.
   id) with `createPlaylist` and linked through the returned id; for servers older than API 1.14, which return nothing,
   it is found by name. After each sync, playlists that are still unlinked (made before a server was added, or whose
   upload failed) are uploaded. fooyin's empty "Default" playlist is uploaded only once it gets tracks. Temporary playlists and autoplaylists stay local, because Subsonic cannot store
-  autoplaylist queries.
+  autoplaylist queries. Search and filter results stay local too; a sync drops the server link that builds before
+  14b1ba27a gave them, and skips server playlists of those names.
+- **Timeouts.** An API request fails after 60 seconds without data (`fy.subsonic.api` logs it), so a server that stops
+  answering cannot stall a library fetch or a sync for ever.
 - **Accounts.** The settings page lists the servers. Selecting one edits its name, URL, user name or password; an empty
   password keeps the stored one. The library path stays the same, so tracks, statistics and playlists are kept when
   the server moves.

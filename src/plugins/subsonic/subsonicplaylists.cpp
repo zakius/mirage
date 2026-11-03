@@ -136,7 +136,15 @@ PlaylistMirror::PlaylistMirror(SubsonicProvider* provider, LibraryManager* libra
     , m_library{library}
     , m_playlistHandler{playlistHandler}
 {
-    // Playlists refer to library tracks, so they are synced once the fetched tracks have been applied
+    // Playlists are synced on start, once the stored playlists and tracks are loaded, without waiting for the slow
+    // fetch of the whole library, and again every few minutes. Songs the library lacks are built from the server's
+    // answer until the fetched tracks have been applied; the sync after that refers to library tracks.
+    QObject::connect(m_playlistHandler, &PlaylistHandler::playlistsPopulated, this, [this]() {
+        syncAllPlaylists();
+        m_resyncTimer.start();
+    });
+    m_resyncTimer.setInterval(5min);
+    QObject::connect(&m_resyncTimer, &QTimer::timeout, this, &PlaylistMirror::syncAllPlaylists);
     QObject::connect(m_provider, &SubsonicProvider::tracksFetched, this,
                      [this](const QString& libraryPath) { m_pendingPlaylistSyncs.emplace(libraryPath); });
     QObject::connect(m_libraryManager, &LibraryManager::libraryAboutToBeRemoved, this,
@@ -191,6 +199,20 @@ PlaylistMirror::PlaylistMirror(SubsonicProvider* provider, LibraryManager* libra
 void PlaylistMirror::setPushDelay(std::chrono::milliseconds delay)
 {
     m_pushTimer.setInterval(delay);
+}
+
+void PlaylistMirror::setResyncInterval(std::chrono::milliseconds interval)
+{
+    m_resyncTimer.setInterval(interval);
+}
+
+void PlaylistMirror::syncAllPlaylists()
+{
+    for(const auto& [id, library] : m_libraryManager->allLibraries()) {
+        if(m_provider->isProviderPath(library.path)) {
+            syncPlaylists(library.path);
+        }
+    }
 }
 
 void PlaylistMirror::playlistEdited(Playlist* playlist)
@@ -461,9 +483,21 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
             const QString keyPrefix = libraryPath + u"/playlist/"_s;
             std::set<QString> serverKeys;
 
+            // Builds before 14b1ba27a mirrored search and filter results; they stay on this machine
+            for(Playlist* playlist : m_playlistHandler->playlists()) {
+                if(isResultsPlaylist(playlist->name()) && playlistKey(playlist).startsWith(keyPrefix)) {
+                    m_dirtyPlaylists.erase(playlistKey(playlist));
+                    playlist->removeExtraProperty(QString::fromLatin1(PlaylistProperty));
+                    playlist->removeExtraProperty(QString::fromLatin1(UnsavedProperty));
+                }
+            }
+
             for(const auto& value : toArray(response->value("playlists"_L1).toObject().value("playlist"_L1))) {
                 const QString id = value.toObject().value("id"_L1).toVariant().toString();
                 serverKeys.emplace(keyPrefix + id);
+                if(isResultsPlaylist(value.toObject().value("name"_L1).toString())) {
+                    continue;
+                }
 
                 if(m_pendingDeletes.contains(keyPrefix + id)) {
                     deletePlaylist(keyPrefix + id);
@@ -494,9 +528,22 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                                         || (account && !owner.isEmpty()
                                             && owner.compare(account->username, Qt::CaseInsensitive) != 0);
 
+                                     const auto playlists = m_playlistHandler->playlists();
+                                     const auto existing
+                                         = std::ranges::find_if(playlists, [&key](const Playlist* candidate) {
+                                               return playlistKey(candidate) == key;
+                                           });
+
+                                     // Library tracks first, then the entries the playlist has, which may be
+                                     // library tracks from before a fetch that has not finished
                                      std::unordered_map<QString, Track> tracksByPath;
                                      for(const Track& track : m_library->libraryTracks()) {
                                          tracksByPath.emplace(track.filepath(), track);
+                                     }
+                                     if(existing != playlists.cend()) {
+                                         for(const Track& track : (*existing)->tracks()) {
+                                             tracksByPath.emplace(track.filepath(), track);
+                                         }
                                      }
 
                                      // Songs outside the library, such as radio tracks, are kept as they are
@@ -512,12 +559,6 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                                              tracks.push_back(track);
                                          }
                                      }
-
-                                     const auto playlists = m_playlistHandler->playlists();
-                                     const auto existing
-                                         = std::ranges::find_if(playlists, [&key](const Playlist* candidate) {
-                                               return playlistKey(candidate) == key;
-                                           });
 
                                      // Local edits waiting to be sent win over the server state
                                      if(m_dirtyPlaylists.contains(key)) {
@@ -567,7 +608,12 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                                      }
                                      merged.insert(merged.end(), next, tracks.cend());
 
-                                     if((*existing)->tracks() != merged) {
+                                     // Equal tracks may differ in id, as a song built from the server's answer
+                                     // and its library track do
+                                     if(!std::ranges::equal((*existing)->tracks(), merged,
+                                                            [](const Track& a, const Track& b) {
+                                                                return a == b && a.id() == b.id();
+                                                            })) {
                                          m_playlistHandler->replacePlaylistTracks((*existing)->id(), merged);
                                      }
                                      m_playlistHandler->setPlaylistLocked((*existing)->id(), locked);

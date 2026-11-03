@@ -351,6 +351,13 @@ protected:
     //! Adds the server as a library and applies its playlists.
     void addServer(const std::vector<int>& songs = {1, 2, 3})
     {
+        addAccount(songs);
+        sync();
+    }
+
+    //! Adds the server as a library whose fetched tracks are @p songs, without syncing its playlists.
+    void addAccount(const std::vector<int>& songs)
+    {
         m_libraryPath = Subsonic::SubsonicProvider::libraryPath(m_account);
         ASSERT_TRUE(m_provider->saveAccount(m_libraryPath, m_account));
         bool answered{false};
@@ -364,7 +371,18 @@ protected:
             tracks.push_back(libraryTrack(m_libraryPath, number));
         }
         m_library->setLibraryTracks(tracks);
-        sync();
+    }
+
+    //! Applies the tracks of a finished library fetch of @p songs, as the library does.
+    void finishFetch(const std::vector<int>& songs)
+    {
+        TrackList tracks;
+        for(const int number : songs) {
+            tracks.push_back(libraryTrack(m_libraryPath, number));
+        }
+        m_library->setLibraryTracks(tracks);
+        Q_EMIT m_provider->tracksFetched(m_libraryPath);
+        Q_EMIT m_library->scanFinished(1, ScanRequest::Library, false);
     }
 
     void sync()
@@ -549,5 +567,83 @@ TEST_F(SubsonicPlaylistTest, ComparesOwnersWithoutCase)
     EXPECT_FALSE(playlistNamed(u"Mix"_s)->isLocked());
     ASSERT_NE(nullptr, playlistNamed(u"Bob's"_s));
     EXPECT_TRUE(playlistNamed(u"Bob's"_s)->isLocked());
+}
+
+TEST_F(SubsonicPlaylistTest, PlaylistsGoneFromTheServerAreRemoved)
+{
+    m_server->playlists[u"2"_s] = {.name = u"Bob's"_s, .owner = u"bob"_s, .songs = {u"3"_s}};
+    addServer();
+    ASSERT_NE(nullptr, playlistNamed(u"Bob's"_s));
+
+    m_server->playlists.clear();
+    m_mirror->syncPlaylists(m_libraryPath);
+    ASSERT_TRUE(waitFor([this]() { return !playlistNamed(u"Mix"_s) && !playlistNamed(u"Bob's"_s); }));
+    EXPECT_TRUE(m_server->callsOf(u"deletePlaylist"_s).empty());
+}
+
+TEST_F(SubsonicPlaylistTest, SyncsOnStartWithoutWaitingForTheLibraryFetch)
+{
+    // Song 2 is new on the server, so the library has only what an earlier fetch stored
+    addAccount({1});
+    m_library->emitTracksLoaded();
+    ASSERT_TRUE(waitFor([this]() { return playlistNamed(u"Mix"_s) != nullptr; }));
+    auto* playlist = playlistNamed(u"Mix"_s);
+    ASSERT_EQ(2, playlist->trackCount());
+    EXPECT_EQ(1, playlist->tracks().at(0).id());
+    EXPECT_EQ(m_libraryPath + u"/song/2"_s, playlist->tracks().at(1).filepath());
+    EXPECT_NE(2, playlist->tracks().at(1).id());
+
+    // The finished fetch brings the library's track
+    finishFetch({1, 2});
+    ASSERT_TRUE(waitFor([playlist]() { return playlist->tracks().at(1).id() == 2; }));
+    EXPECT_EQ(2, playlist->trackCount());
+    processEventsFor(100ms);
+    EXPECT_FALSE(m_server->changed());
+}
+
+TEST_F(SubsonicPlaylistTest, SyncsAgainPeriodically)
+{
+    m_mirror->setResyncInterval(100ms);
+    addAccount({1, 2, 3});
+    m_library->emitTracksLoaded();
+    ASSERT_TRUE(waitFor([this]() { return playlistNamed(u"Mix"_s) != nullptr; }));
+
+    m_server->playlists.at(u"1"_s).songs = {u"3"_s};
+    m_server->playlists[u"2"_s]          = {.name = u"New Release Mix"_s, .songs = {u"1"_s, u"2"_s}};
+    ASSERT_TRUE(waitFor([this]() {
+        return playlistNamed(u"New Release Mix"_s) && playlistNamed(u"Mix"_s)->trackCount() == 1;
+    }));
+    EXPECT_EQ(3, playlistNamed(u"Mix"_s)->tracks().front().id());
+    EXPECT_EQ(2, playlistNamed(u"New Release Mix"_s)->trackCount());
+
+    m_server->playlists.erase(u"2"_s);
+    ASSERT_TRUE(waitFor([this]() { return playlistNamed(u"New Release Mix"_s) == nullptr; }));
+    EXPECT_FALSE(m_server->changed());
+}
+
+TEST_F(SubsonicPlaylistTest, ResultsPlaylistsWithAServerLinkStayOnThisMachine)
+{
+    addServer();
+    // Linked by a build before results stayed local; the server has since deleted it
+    auto* results = m_handler->createPlaylist(u"Search Results"_s, {libraryTrack(m_libraryPath, 3)});
+    ASSERT_NE(nullptr, results);
+    results->setExtraProperty(u"SubsonicPlaylist"_s, m_libraryPath + u"/playlist/20"_s);
+    results->setExtraProperty(u"SubsonicUnsaved"_s, u"1"_s);
+    // One still on the server is not mirrored
+    m_server->playlists[u"21"_s] = {.name = u"Filter Results"_s, .songs = {u"1"_s}};
+
+    m_mirror->syncPlaylists(m_libraryPath);
+    ASSERT_TRUE(waitFor([results]() { return !results->hasExtraProperty(u"SubsonicPlaylist"_s); }));
+    processEventsFor(200ms);
+    ASSERT_EQ(results, playlistNamed(u"Search Results"_s));
+    EXPECT_EQ(1, results->trackCount());
+    EXPECT_FALSE(results->hasExtraProperty(u"SubsonicUnsaved"_s));
+    EXPECT_EQ(nullptr, playlistNamed(u"Filter Results"_s));
+
+    // Its edits stay here too
+    m_handler->appendToPlaylist(results->id(), {libraryTrack(m_libraryPath, 1)});
+    processEventsFor(200ms);
+    EXPECT_FALSE(m_server->changed());
+    EXPECT_EQ(2, m_server->playlists.size());
 }
 } // namespace Fooyin::Testing

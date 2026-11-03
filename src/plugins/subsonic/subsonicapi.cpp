@@ -25,6 +25,7 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLoggingCategory>
 #include <QMetaEnum>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -33,10 +34,14 @@
 #include <array>
 #include <map>
 
+Q_LOGGING_CATEGORY(SUBSONIC_API, "fy.subsonic.api")
+
 using namespace Qt::StringLiterals;
 
 constexpr auto ClientName = "mirage";
 constexpr auto ApiVersion = "1.16.1";
+//! How long a request may go without receiving or sending data; a page of search3 takes a few seconds to start.
+constexpr int ApiTransferTimeoutMs = 60'000;
 
 namespace {
 QString randomSalt()
@@ -218,7 +223,10 @@ QUrl apiUrl(const Account& account, const QString& method, QUrlQuery params)
 
 QNetworkRequest apiRequest(const QUrl& url)
 {
-    return makeNetworkRequest(url, NetworkRequestOption::Credentials);
+    QNetworkRequest request = makeNetworkRequest(url, NetworkRequestOption::Credentials);
+    // Qt waits for ever by default, so a server that stops answering would stall a library fetch with no error
+    request.setTransferTimeout(ApiTransferTimeoutMs);
+    return request;
 }
 
 namespace {
@@ -228,6 +236,8 @@ void handleReply(QNetworkReply* reply, QObject* context, ResponseCallback callba
         reply->deleteLater();
 
         if(reply->error() != QNetworkReply::NoError) {
+            // The URL carries the credentials, so only the method is logged
+            qCWarning(SUBSONIC_API) << reply->url().path().section(u'/', -1) << "failed:" << replyError(reply);
             callback({}, {.message = replyError(reply)});
             return;
         }
