@@ -26,6 +26,8 @@
 <a href="https://github.com/fooyin/fooyin/releases/tag/nightly">Nightly</a>
 </p>
 
+mirage is a fork of fooyin and the desktop client for [oasis](https://github.com/zakius/oasis), a music server. It is made to look and feel like a local library, so it shows an oasis's library as if it were on your machine. A mirage shows an oasis where there isn't one.
+
 ## A customisable music player
 
 fooyin is a customisable desktop music player. It combines flexible playback, library management, playlists, and scripting tools in an interface that can be rearranged from a blank canvas or adapted from preset layouts.
