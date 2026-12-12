@@ -92,7 +92,8 @@ QString releaseName(const Fooyin::Subsonic::DiscRelease& release)
         }
     }
     if(release.discCount > 1) {
-        details.append(Fooyin::Subsonic::UploadDialog::tr("disc %1 of %2").arg(release.discNumber).arg(release.discCount));
+        details.append(
+            Fooyin::Subsonic::UploadDialog::tr("disc %1 of %2").arg(release.discNumber).arg(release.discCount));
     }
 
     QString name = u"%1 – %2"_s.arg(release.artist, release.title);
@@ -376,8 +377,8 @@ void UploadDialog::lookupDisc()
 
 void UploadDialog::releaseChanged()
 {
-    const int index      = m_release->currentIndex();
-    const bool ownTags   = index < 0 || std::cmp_greater_equal(index, m_releases.size());
+    const int index        = m_release->currentIndex();
+    const bool ownTags     = index < 0 || std::cmp_greater_equal(index, m_releases.size());
     const auto setEditable = [ownTags](QLineEdit* edit) {
         edit->setReadOnly(!ownTags);
     };
@@ -546,7 +547,8 @@ void UploadDialog::send(UploadTags tags)
     QObject::connect(m_uploader, &Uploader::failed, this, &UploadDialog::uploadFailed);
     QObject::connect(m_uploader, &Uploader::committed, this, [this, server](const QJsonObject& album) {
         setState(State::Done);
-        setStatus(tr("“%1” is on the server and is being added to the library.").arg(album.value("name"_L1).toString()));
+        setStatus(
+            tr("“%1” is on the server and is being added to the library.").arg(album.value("name"_L1).toString()));
         Q_EMIT uploaded(server);
     });
 
@@ -570,9 +572,9 @@ void UploadDialog::uploadFailed(const ApiError& error)
 
 void UploadDialog::setState(State state)
 {
-    m_state          = state;
-    const bool idle  = state == State::Editing;
-    const bool busy  = state == State::Ripping || state == State::Uploading;
+    m_state         = state;
+    const bool idle = state == State::Editing;
+    const bool busy = state == State::Ripping || state == State::Uploading;
 
     m_server->setEnabled(idle);
     m_release->setEnabled(idle);

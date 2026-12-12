@@ -483,7 +483,8 @@ bool PlaylistController::confirmPlaylistRemoval(std::span<const UId> playlistIds
     }
     // mirage: removing a playlist mirrored from a Subsonic server deletes it there too, unless it is read-only there
     if(std::ranges::any_of(playlists, [](const Playlist* playlist) {
-           return playlist->hasExtraProperty(u"SubsonicPlaylist"_s) && !playlist->hasExtraProperty(u"SubsonicReadOnly"_s);
+           return playlist->hasExtraProperty(u"SubsonicPlaylist"_s)
+               && !playlist->hasExtraProperty(u"SubsonicReadOnly"_s);
        })) {
         message.setInformativeText(tr("It is also deleted from the server."));
     }

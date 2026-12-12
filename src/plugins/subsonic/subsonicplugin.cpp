@@ -67,9 +67,9 @@ namespace {
 bool hasLatinTag(const Fooyin::Track& track)
 {
     using namespace Fooyin::Subsonic;
-    return std::ranges::any_of(std::array{TitleLatinTag, AlbumLatinTag, ArtistLatinTag, TrackArtistLatinTag,
-                                          AlbumArtistLatinTag},
-                               [&track](const char* tag) { return track.hasExtraTag(QString::fromLatin1(tag)); });
+    return std::ranges::any_of(
+        std::array{TitleLatinTag, AlbumLatinTag, ArtistLatinTag, TrackArtistLatinTag, AlbumArtistLatinTag},
+        [&track](const char* tag) { return track.hasExtraTag(QString::fromLatin1(tag)); });
 }
 
 //! Names a Last.fm period, as oasis's top tracks station takes them.
@@ -98,13 +98,13 @@ void logError(const QString& method, const std::optional<QJsonObject>& response,
 namespace Fooyin::Subsonic {
 void SubsonicPlugin::initialise(const CorePluginContext& context)
 {
-    m_libraryManager  = context.libraryManager;
-    m_library         = context.library;
+    m_libraryManager   = context.libraryManager;
+    m_library          = context.library;
     m_playlistHandler  = context.playlistHandler;
     m_playerController = context.playerController;
-    m_settings        = context.settingsManager;
-    m_audioLoader     = context.audioLoader;
-    m_network         = context.networkAccess;
+    m_settings         = context.settingsManager;
+    m_audioLoader      = context.audioLoader;
+    m_network          = context.networkAccess;
 
     // Rips left by a crash; uploads in progress live only as long as their dialog
     QDir{Utils::cachePath(u"uploads"_s)}.removeRecursively();
@@ -173,10 +173,9 @@ void SubsonicPlugin::initialise(const GuiPluginContext& context)
     m_nameDisplayMenu = new QMenu(tr("&Names and Lyrics"), viewMenu->menu());
     m_nameDisplayMenu->setStatusTip(tr("Show names and lyrics as the original, romanized, or both"));
     auto* nameDisplayGroup = new QActionGroup(m_nameDisplayMenu);
-    for(const auto& [display, title] :
-        {std::pair{Scripting::NameDisplay::Original, tr("&Original")},
-         std::pair{Scripting::NameDisplay::Romanized, tr("&Romanized")},
-         std::pair{Scripting::NameDisplay::Both, tr("Original &and romanized")}}) {
+    for(const auto& [display, title] : {std::pair{Scripting::NameDisplay::Original, tr("&Original")},
+                                        std::pair{Scripting::NameDisplay::Romanized, tr("&Romanized")},
+                                        std::pair{Scripting::NameDisplay::Both, tr("Original &and romanized")}}) {
         auto* action = m_nameDisplayMenu->addAction(title);
         action->setCheckable(true);
         action->setData(static_cast<int>(display));
@@ -299,8 +298,8 @@ void SubsonicPlugin::initialise(const GuiPluginContext& context)
                     return;
                 }
 
-                const char* tag     = album ? AlbumStarredTag : ArtistStarredTag;
-                const bool starred  = std::ranges::all_of(
+                const char* tag    = album ? AlbumStarredTag : ArtistStarredTag;
+                const bool starred = std::ranges::all_of(
                     tracks, [tag](const Track& track) { return track.hasExtraTag(QString::fromLatin1(tag)); });
                 const bool several  = ids.size() > 1;
                 const QString title = album ? (starred ? (several ? tr("Unstar Albums") : tr("Unstar Album"))
@@ -431,18 +430,19 @@ void SubsonicPlugin::ripCd(const QString& libraryPath)
         return;
     }
 
-    ripper->chooseDisc(Utils::getMainWindow(), [this, ripper, libraryPath](const TrackList& tracks, const QString& error) {
-        if(tracks.empty()) {
-            if(!error.isEmpty()) {
-                QMessageBox::information(Utils::getMainWindow(), tr("Rip CD to Server"), error);
-            }
-            return;
-        }
-        if(auto* dialog = createUploadDialog(libraryPath)) {
-            dialog->setDisc(ripper, tracks);
-            dialog->show();
-        }
-    });
+    ripper->chooseDisc(Utils::getMainWindow(),
+                       [this, ripper, libraryPath](const TrackList& tracks, const QString& error) {
+                           if(tracks.empty()) {
+                               if(!error.isEmpty()) {
+                                   QMessageBox::information(Utils::getMainWindow(), tr("Rip CD to Server"), error);
+                               }
+                               return;
+                           }
+                           if(auto* dialog = createUploadDialog(libraryPath)) {
+                               dialog->setDisc(ripper, tracks);
+                               dialog->show();
+                           }
+                       });
 }
 
 void SubsonicPlugin::startRadio(const TrackList& tracks, const QString& source)

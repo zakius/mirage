@@ -853,8 +853,7 @@ void PropertiesDialogWidget::currentTabChanged(int index)
         if(m_applyButton) {
             // mirage: server tracks are read-only, so there is nothing to apply
             m_applyButton->setHidden(!widget->canApply()
-                                     || std::ranges::all_of(m_session.workingTracks(),
-                                                            &Track::isDatabaseOnlyMetadata));
+                                     || std::ranges::all_of(m_session.workingTracks(), &Track::isDatabaseOnlyMetadata));
         }
     }
 }

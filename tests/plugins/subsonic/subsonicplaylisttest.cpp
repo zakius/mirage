@@ -160,9 +160,8 @@ public:
     [[nodiscard]] std::vector<Call> callsOf(const QString& method) const
     {
         std::vector<Call> result;
-        std::ranges::copy_if(calls, std::back_inserter(result), [&method](const Call& call) {
-            return call.method == method;
-        });
+        std::ranges::copy_if(calls, std::back_inserter(result),
+                             [&method](const Call& call) { return call.method == method; });
         return result;
     }
 
@@ -175,8 +174,7 @@ public:
     }
 
 protected:
-    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request,
-                                 QIODevice* outgoingData) override
+    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request, QIODevice* outgoingData) override
     {
         const QString method = request.url().path().section(u'/', -1);
         const bool post      = operation == PostOperation;
@@ -184,7 +182,8 @@ protected:
         if(post) {
             params = QUrlQuery{QString::fromUtf8(outgoingData->readAll())};
         }
-        calls.push_back({.method = method, .params = params, .post = post, .urlLength = request.url().toString().size()});
+        calls.push_back(
+            {.method = method, .params = params, .post = post, .urlLength = request.url().toString().size()});
 
         const QJsonObject response = handle(method, params);
         const QByteArray data
@@ -328,16 +327,16 @@ protected:
         DbSchema schema{DbConnectionProvider{m_dbPool}};
         ASSERT_NE(DbSchema::UpgradeResult::Failed, schema.upgradeDatabase(22, u"://dbschema.xml"_s));
 
-        m_server = std::make_shared<PlaylistServer>(m_settings.get());
+        m_server                    = std::make_shared<PlaylistServer>(m_settings.get());
         m_server->playlists[u"1"_s] = {.name = u"Mix"_s, .owner = u"alice"_s, .songs = {u"1"_s, u"2"_s}};
 
         m_libraryManager = std::make_unique<LibraryManager>(m_dbPool, m_settings.get());
         m_library        = std::make_unique<StubMusicLibrary>();
-        m_handler = std::make_unique<PlaylistHandler>(m_dbPool, std::make_shared<AudioLoader>(), m_library.get(),
-                                                      m_settings.get());
-        m_provider = std::make_unique<Subsonic::SubsonicProvider>(m_server, m_dbPool);
-        m_mirror   = std::make_unique<Subsonic::PlaylistMirror>(m_provider.get(), m_libraryManager.get(),
-                                                                m_library.get(), m_handler.get());
+        m_handler        = std::make_unique<PlaylistHandler>(m_dbPool, std::make_shared<AudioLoader>(), m_library.get(),
+                                                             m_settings.get());
+        m_provider       = std::make_unique<Subsonic::SubsonicProvider>(m_server, m_dbPool);
+        m_mirror = std::make_unique<Subsonic::PlaylistMirror>(m_provider.get(), m_libraryManager.get(), m_library.get(),
+                                                              m_handler.get());
         m_mirror->setPushDelay(10ms);
     }
 
@@ -410,8 +409,10 @@ protected:
     std::unique_ptr<PlaylistHandler> m_handler;
     std::unique_ptr<Subsonic::SubsonicProvider> m_provider;
     std::unique_ptr<Subsonic::PlaylistMirror> m_mirror;
-    Subsonic::Account m_account{
-        .url = QUrl{u"http://music.test:4533"_s}, .username = u"alice"_s, .password = u"pw"_s, .scrobble = {}};
+    Subsonic::Account m_account{.url      = QUrl{u"http://music.test:4533"_s},
+                                .username = u"alice"_s,
+                                .password = u"pw"_s,
+                                .scrobble = {}};
     QString m_libraryPath;
     int m_libraryId{-1};
 };
@@ -610,9 +611,8 @@ TEST_F(SubsonicPlaylistTest, SyncsAgainPeriodically)
 
     m_server->playlists.at(u"1"_s).songs = {u"3"_s};
     m_server->playlists[u"2"_s]          = {.name = u"New Release Mix"_s, .songs = {u"1"_s, u"2"_s}};
-    ASSERT_TRUE(waitFor([this]() {
-        return playlistNamed(u"New Release Mix"_s) && playlistNamed(u"Mix"_s)->trackCount() == 1;
-    }));
+    ASSERT_TRUE(waitFor(
+        [this]() { return playlistNamed(u"New Release Mix"_s) && playlistNamed(u"Mix"_s)->trackCount() == 1; }));
     EXPECT_EQ(3, playlistNamed(u"Mix"_s)->tracks().front().id());
     EXPECT_EQ(2, playlistNamed(u"New Release Mix"_s)->trackCount());
 

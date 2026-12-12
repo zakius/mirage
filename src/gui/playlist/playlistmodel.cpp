@@ -2061,11 +2061,11 @@ PlaylistPopulationRequest PlaylistModel::populationRequest()
     Q_ASSERT(QThread::currentThread() == thread());
 
     PlaylistPopulationRequest request;
-    request.generation     = m_populationGeneration;
-    request.stopToken      = m_populator.prepareWork();
-    request.playlistId     = m_currentPlaylist ? m_currentPlaylist->id() : UId{};
-    request.trackCount     = m_currentPlaylist ? m_currentPlaylist->trackCount() : 0;
-    request.preset         = m_currentPreset;
+    request.generation = m_populationGeneration;
+    request.stopToken  = m_populator.prepareWork();
+    request.playlistId = m_currentPlaylist ? m_currentPlaylist->id() : UId{};
+    request.trackCount = m_currentPlaylist ? m_currentPlaylist->trackCount() : 0;
+    request.preset     = m_currentPreset;
     if(!m_settings->value<Settings::Gui::Internal::PlaylistGeneratedHeaders>()
        && isGeneratedPlaylist(m_currentPlaylist)) {
         request.preset.header     = {};

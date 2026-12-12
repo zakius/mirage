@@ -17,8 +17,8 @@
  *
  */
 
-#include "lyricsparser.h"
 #include "sources/structuredlyrics.h"
+#include "lyricsparser.h"
 
 #include <QJsonDocument>
 
@@ -120,7 +120,8 @@ TEST(StructuredLyricsTest, KeepsTheSpacesBetweenTimedWords)
                      {"index": 1, "start": 7000, "end": 9000, "value": "Futari dake",
                       "cue": [{"start": 7000, "value": "Futari", "byteStart": 0, "byteEnd": 5},
                               {"start": 8000, "value": "dake", "byteStart": 7, "byteEnd": 10}]}]}
-    ])"), Lyrics::LyricsLayers::Pronunciation);
+    ])"),
+                                                       Lyrics::LyricsLayers::Pronunciation);
     EXPECT_EQ(text, u"[00:01.00]<00:01.00>Shizumu <00:02.00>yō <00:03.00>ni\n"
                     "[00:07.00]<00:07.00>Futari <00:08.00>dake"_s);
 

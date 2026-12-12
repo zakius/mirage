@@ -42,10 +42,8 @@ void FilterColumnRegistry::loadDefaults()
                     .name      = tr("Album Artist"),
                     .field     = u"$display_name(%<albumartist>%,%<albumartistlatin>%)"_s,
                     .sortField = {}});
-    addDefaultItem({.id        = 2,
-                    .name      = tr("Artist"),
-                    .field     = u"$display_name(%<artist>%,%<artistlatin>%)"_s,
-                    .sortField = {}});
+    addDefaultItem(
+        {.id = 2, .name = tr("Artist"), .field = u"$display_name(%<artist>%,%<artistlatin>%)"_s, .sortField = {}});
     addDefaultItem({.id = 3, .name = tr("Album"), .field = u"$display_name(%album%,%albumlatin%)"_s, .sortField = {}});
     addDefaultItem({.id = 4, .name = tr("Date"), .field = u"%date%"_s, .sortField = {}});
 }

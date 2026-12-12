@@ -67,7 +67,7 @@ QStringList displayNames(const QStringList& originals, const QStringList& romani
 TrackDisplayNames trackDisplayNames(const Track& track)
 {
     const NameDisplay display = nameDisplay();
-    const auto tag = [&track](const char* name) {
+    const auto tag            = [&track](const char* name) {
         return track.extraTag(QString::fromLatin1(name));
     };
     return {.title        = singleName(track.effectiveTitle(), tag(TitleLatinTag).value(0), display),

@@ -297,7 +297,7 @@ void LibraryThreadHandlerPrivate::scanLibrary(const LibraryScanRequest& request)
 
 void LibraryThreadHandlerPrivate::syncProviderLibrary(const LibraryScanRequest& request, LibraryProvider& provider)
 {
-    const int id = request.id;
+    const int id             = request.id;
     const auto reportFetched = [this, self = QPointer{m_self}, id](int fetched) {
         if(self) {
             updateProgress({.type    = ScanRequest::Library,

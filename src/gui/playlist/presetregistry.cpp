@@ -78,21 +78,19 @@ void PresetRegistry::loadDefaults()
 
     preset.name = tr("Albums with disc headers");
 
-    preset.header.grouping = u"%albumartist%|%album%|%disc%"_s;
-    preset.header.text.script
-        = albumHeaderScript(u"$if2($display_name(%album%,%albumlatin%),Unknown Album)"
-                            "$ifgreater(%disctotal%,1, ▪ Disc #%disc%)"_s);
+    preset.header.grouping    = u"%albumartist%|%album%|%disc%"_s;
+    preset.header.text.script = albumHeaderScript(u"$if2($display_name(%album%,%albumlatin%),Unknown Album)"
+                                                  "$ifgreater(%disctotal%,1, ▪ Disc #%disc%)"_s);
 
     addDefaultItem(preset);
 
     preset.name = tr("Compact album headers");
 
-    preset.header.grouping  = u"%albumartist%|%album%"_s;
-    preset.header.showCover = false;
-    preset.header.text.script
-        = u"<b><sized=2>$if2($display_name(%albumartist%,%albumartistlatin%),Unknown Artist) ▪ "
-          "$if2($display_name(%album%,%albumlatin%),Unknown Album)</sized></b>\n"
-          "<hr/>\n<right><b><sized=2>%year%</sized></b>"_s;
+    preset.header.grouping    = u"%albumartist%|%album%"_s;
+    preset.header.showCover   = false;
+    preset.header.text.script = u"<b><sized=2>$if2($display_name(%albumartist%,%albumartistlatin%),Unknown Artist) ▪ "
+                                "$if2($display_name(%album%,%albumlatin%),Unknown Album)</sized></b>\n"
+                                "<hr/>\n<right><b><sized=2>%year%</sized></b>"_s;
 
     addDefaultItem(preset);
 }

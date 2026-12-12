@@ -27,8 +27,8 @@
 #include <QLoggingCategory>
 
 #include <deque>
-#include <set>
 #include <ranges>
+#include <set>
 
 Q_LOGGING_CATEGORY(SUBSONIC, "fy.subsonic")
 
@@ -132,7 +132,7 @@ void SubsonicProvider::searchTracks(const LibraryInfo& library, const QString& q
 
     call(*account, u"search3"_s, params,
          [libraryPath = library.path, callback = std::move(callback)](std::optional<QJsonObject> response,
-                                                                       const ApiError& error) {
+                                                                      const ApiError& error) {
              if(!response) {
                  qCWarning(SUBSONIC) << "Failed to search:" << error.message;
                  callback({});
@@ -233,11 +233,11 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
 
 bool SubsonicProvider::saveAccount(const QString& libraryPath, const Account& account)
 {
-    const AccountStore::Values values{{QString::fromLatin1(UrlField), account.url.toString()},
-                                      {QString::fromLatin1(UsernameField), account.username},
-                                      {QString::fromLatin1(PasswordField), account.password},
-                                      {QString::fromLatin1(ScrobbleField),
-                                       account.scrobble ? (*account.scrobble ? u"1"_s : u"0"_s) : QString{}}};
+    const AccountStore::Values values{
+        {QString::fromLatin1(UrlField), account.url.toString()},
+        {QString::fromLatin1(UsernameField), account.username},
+        {QString::fromLatin1(PasswordField), account.password},
+        {QString::fromLatin1(ScrobbleField), account.scrobble ? (*account.scrobble ? u"1"_s : u"0"_s) : QString{}}};
     if(!m_accountStore.save(accountKey(libraryPath), values)) {
         return false;
     }

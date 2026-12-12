@@ -28,8 +28,8 @@
 #include <core/engine/audioformat.h>
 #include <core/engine/enginedefs.h>
 #include <core/network/networkaccessmanager.h>
-#include <core/scripting/displayname.h>
 #include <core/player/playbackqueue.h>
+#include <core/scripting/displayname.h>
 #include <utils/logging/messagehandler.h>
 #include <utils/settings/settingsmanager.h>
 

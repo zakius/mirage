@@ -144,60 +144,59 @@ std::shared_ptr<RemoteDownloadHandle> RemoteIoService::download(const QUrl& requ
     const auto timeoutMs = static_cast<int>(std::clamp(timeout, 1ms, std::chrono::milliseconds{INT_MAX}).count());
 
     const QPointer contextPtr{context};
-    auto startRequest
-        = [network = m_networkManager, url, options, timeoutMs, contextPtr, handle,
-           callback = std::move(callback)]() mutable {
-              if(handle->isCancelled()) {
-                  return;
-              }
+    auto startRequest = [network  = m_networkManager, url, options, timeoutMs, contextPtr, handle,
+                         callback = std::move(callback)]() mutable {
+        if(handle->isCancelled()) {
+            return;
+        }
 
-              QNetworkRequest req = makeNetworkRequest(url, options);
+        QNetworkRequest req = makeNetworkRequest(url, options);
 
-              auto* reply = network->get(req);
-              handle->setReply(reply);
+        auto* reply = network->get(req);
+        handle->setReply(reply);
 
-              auto* timer = new QTimer(reply);
-              timer->setSingleShot(true);
-              auto timedOut = std::make_shared<std::atomic_bool>(false);
+        auto* timer = new QTimer(reply);
+        timer->setSingleShot(true);
+        auto timedOut = std::make_shared<std::atomic_bool>(false);
 
-              QObject::connect(timer, &QTimer::timeout, reply, [reply, timedOut] {
-                  timedOut->store(true, std::memory_order_release);
-                  reply->abort();
-              });
+        QObject::connect(timer, &QTimer::timeout, reply, [reply, timedOut] {
+            timedOut->store(true, std::memory_order_release);
+            reply->abort();
+        });
 
-              QObject::connect(reply, &QNetworkReply::finished, reply,
-                               [reply, contextPtr, handle, timedOut, callback = std::move(callback)]() mutable {
-                                   handle->clearReply();
+        QObject::connect(reply, &QNetworkReply::finished, reply,
+                         [reply, contextPtr, handle, timedOut, callback = std::move(callback)]() mutable {
+                             handle->clearReply();
 
-                                   std::optional<QByteArray> data;
-                                   QString error;
+                             std::optional<QByteArray> data;
+                             QString error;
 
-                                   if(handle->isCancelled()) {
-                                       error = u"Cancelled"_s;
-                                   }
-                                   else if(timedOut->load(std::memory_order_acquire)) {
-                                       error = u"Timed out"_s;
-                                   }
-                                   else if(reply->error() == QNetworkReply::NoError) {
-                                       data = reply->readAll();
-                                   }
-                                   else {
-                                       error = reply->errorString();
-                                   }
+                             if(handle->isCancelled()) {
+                                 error = u"Cancelled"_s;
+                             }
+                             else if(timedOut->load(std::memory_order_acquire)) {
+                                 error = u"Timed out"_s;
+                             }
+                             else if(reply->error() == QNetworkReply::NoError) {
+                                 data = reply->readAll();
+                             }
+                             else {
+                                 error = reply->errorString();
+                             }
 
-                                   reply->deleteLater();
+                             reply->deleteLater();
 
-                                   if(contextPtr) {
-                                       QMetaObject::invokeMethod(contextPtr, [callback = std::move(callback),
-                                                                              data     = std::move(data),
-                                                                              error    = std::move(error)]() mutable {
-                                           callback(std::move(data), std::move(error));
-                                       });
-                                   }
-                               });
+                             if(contextPtr) {
+                                 QMetaObject::invokeMethod(contextPtr,
+                                                           [callback = std::move(callback), data = std::move(data),
+                                                            error = std::move(error)]() mutable {
+                                                               callback(std::move(data), std::move(error));
+                                                           });
+                             }
+                         });
 
-              timer->start(timeoutMs);
-          };
+        timer->start(timeoutMs);
+    };
 
     QMetaObject::invokeMethod(m_networkManager.get(), std::move(startRequest));
     return handle;
