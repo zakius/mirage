@@ -130,16 +130,19 @@ if [[ -d "$QT_TRANSLATION_DIR" ]]; then
         -exec install -m644 -t "$APPDIR/usr/translations" {} +
 fi
 
-readonly DESKTOP_FILE="$APPDIR/usr/share/applications/org.fooyin.fooyin.desktop"
-readonly ICON_FILE="$APPDIR/usr/share/icons/hicolor/256x256/apps/org.fooyin.fooyin.png"
+# The binary, desktop file and icon are named after FOOYIN_APP_NAME and FOOYIN_APP_ID in CMakeLists.txt
+readonly APP_NAME="$(sed -nE 's/^set\(FOOYIN_APP_NAME ([^)]+)\)/\1/p' "$SOURCE_DIR/CMakeLists.txt")"
+readonly APP_ID="$(sed -nE 's/^set\(FOOYIN_APP_ID ([^)]+)\)/\1/p' "$SOURCE_DIR/CMakeLists.txt")"
+readonly DESKTOP_FILE="$APPDIR/usr/share/applications/$APP_ID.desktop"
+readonly ICON_FILE="$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
 readonly APP_VERSION="${FOOYIN_APPIMAGE_VERSION:-$(sed -nE 's/^[[:space:]]*VERSION[[:space:]]+([^[:space:])]+).*/\1/p' "$SOURCE_DIR/CMakeLists.txt" | head -n1)}"
-readonly OUTPUT_FILE="$OUTPUT_DIR/fooyin-$APP_VERSION-$APPIMAGE_ARCH.AppImage"
+readonly OUTPUT_FILE="$OUTPUT_DIR/$APP_NAME-$APP_VERSION-$APPIMAGE_ARCH.AppImage"
 
 cmake -E rm -f "$OUTPUT_FILE"
 
 linuxdeploy_args=(
     --appdir "$APPDIR"
-    --executable "$APPDIR/usr/bin/fooyin"
+    --executable "$APPDIR/usr/bin/$APP_NAME"
     --desktop-file "$DESKTOP_FILE"
     --icon-file "$ICON_FILE"
 )
@@ -161,7 +164,7 @@ fi
 readonly PLUGIN_DEPENDENCY_RPATH='$ORIGIN/../..:$ORIGIN/../../..'
 while IFS= read -r -d '' plugin; do
     patchelf --add-rpath "$PLUGIN_DEPENDENCY_RPATH" "$plugin"
-done < <(find "$APPDIR/usr/lib" -type f -path '*/fooyin/plugins/*.so' -print0)
+done < <(find "$APPDIR/usr/lib" -type f -path "*/$APP_NAME/plugins/*.so" -print0)
 
 APPIMAGE_EXTRACT_AND_RUN=1 \
 ARCH="$APPIMAGE_ARCH" \
