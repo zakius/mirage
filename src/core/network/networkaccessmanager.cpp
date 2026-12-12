@@ -181,7 +181,7 @@ QNetworkReply* NetworkAccessManager::createRequest(Operation op, const QNetworkR
         QObject::connect(reply, &QNetworkReply::redirected, reply,
                          [reply, from = request.url()](const QUrl& target) mutable {
                              const bool sameHost = target.host().compare(from.host(), Qt::CaseInsensitive) == 0;
-                             const bool safe = target.scheme() == from.scheme() || target.scheme() == "https"_L1;
+                             const bool safe     = target.scheme() == from.scheme() || target.scheme() == "https"_L1;
                              if(sameHost && safe) {
                                  from = target;
                                  Q_EMIT reply->redirectAllowed();

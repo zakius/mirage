@@ -51,8 +51,8 @@ TEST(DatabaseTest, OnlyTheUserMayReadTheDatabase)
     const QString path = Utils::sharePath() + u"/fooyin.db"_s;
     QFile::remove(path);
 
-    constexpr auto OwnerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser
-                             | QFileDevice::WriteUser;
+    constexpr auto OwnerOnly
+        = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser;
     {
         const Database database;
         EXPECT_EQ(Database::Status::Ok, database.status());

@@ -34,7 +34,7 @@ namespace Fooyin {
 class AudioLoader;
 class NetworkAccessManager;
 class PlayerController;
-}
+} // namespace Fooyin
 
 namespace Fooyin::Subsonic {
 class NameDisplayPage;

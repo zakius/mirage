@@ -282,7 +282,8 @@ void CddaPlugin::chooseDisc(QWidget* parent, std::function<void(TrackList tracks
                                              : u"%1 (%2)"_s.arg(title, disc.drive.displayName));
             }
             bool ok{false};
-            const QString name = QInputDialog::getItem(parent, tr("Choose Audio CD"), tr("Disc:"), names, 0, false, &ok);
+            const QString name
+                = QInputDialog::getItem(parent, tr("Choose Audio CD"), tr("Disc:"), names, 0, false, &ok);
             if(!ok) {
                 done({}, {});
                 return;
@@ -314,54 +315,51 @@ void CddaPlugin::ripToFolder(const TrackList& tracks, const QString& folder, std
             return;
         }
 
-        lookupAccurateRip(*disc->toc, tracks, this,
-                          [this, tracks, folder, done](std::shared_ptr<AccurateRip::Verifier> verifier,
-                                                       const QString& message) {
-                              ConversionJob job;
-                              job.tracks          = tracks;
-                              job.preset.name     = tr("Rip to FLAC");
-                              job.preset.encoder.profile = {.id               = u"flac"_s,
-                                                            .formatId         = u"flac"_s,
-                                                            .name             = u"FLAC"_s,
-                                                            .extension        = u"flac"_s,
-                                                            .containerName    = u"flac"_s,
-                                                            .codecName        = u"flac"_s,
-                                                            .mode             = EncoderMode::LosslessCompression,
-                                                            .bitrateKbps      = 0,
-                                                            .quality          = 0.0,
-                                                            .compressionLevel = 5};
-                              job.preset.destination = {.mode             = DestinationMode::FixedFolder,
-                                                        .fixedFolder      = folder,
-                                                        .filenamePattern  = u"%tracknumber%"_s,
-                                                        .existingFileMode = ExistingFileMode::Overwrite,
-                                                        .outputStyle      = OutputStyle::IndividualFiles};
+        lookupAccurateRip(
+            *disc->toc, tracks, this,
+            [this, tracks, folder, done](std::shared_ptr<AccurateRip::Verifier> verifier, const QString& message) {
+                ConversionJob job;
+                job.tracks                 = tracks;
+                job.preset.name            = tr("Rip to FLAC");
+                job.preset.encoder.profile = {.id               = u"flac"_s,
+                                              .formatId         = u"flac"_s,
+                                              .name             = u"FLAC"_s,
+                                              .extension        = u"flac"_s,
+                                              .containerName    = u"flac"_s,
+                                              .codecName        = u"flac"_s,
+                                              .mode             = EncoderMode::LosslessCompression,
+                                              .bitrateKbps      = 0,
+                                              .quality          = 0.0,
+                                              .compressionLevel = 5};
+                job.preset.destination     = {.mode             = DestinationMode::FixedFolder,
+                                              .fixedFolder      = folder,
+                                              .filenamePattern  = u"%tracknumber%"_s,
+                                              .existingFileMode = ExistingFileMode::Overwrite,
+                                              .outputStyle      = OutputStyle::IndividualFiles};
 
-                              m_conversionService->startJob(
-                                  job, verifier,
-                                  [verifier, message, done](const std::vector<ConversionTrackResult>& results) {
-                                      Rip rip;
-                                      for(const ConversionTrackResult& result : results) {
-                                          if(result.status == ConversionResultStatus::Cancelled) {
-                                              rip.cancelled = true;
-                                          }
-                                          else if(result.status != ConversionResultStatus::Succeeded) {
-                                              rip.error = result.error.isEmpty() ? tr("A track could not be ripped.")
-                                                                                 : result.error;
-                                          }
-                                          rip.files.append(result.outputPath);
-                                      }
+                m_conversionService->startJob(
+                    job, verifier, [verifier, message, done](const std::vector<ConversionTrackResult>& results) {
+                        Rip rip;
+                        for(const ConversionTrackResult& result : results) {
+                            if(result.status == ConversionResultStatus::Cancelled) {
+                                rip.cancelled = true;
+                            }
+                            else if(result.status != ConversionResultStatus::Succeeded) {
+                                rip.error = result.error.isEmpty() ? tr("A track could not be ripped.") : result.error;
+                            }
+                            rip.files.append(result.outputPath);
+                        }
 
-                                      const auto verified = verifier ? verifier->results()
-                                                                     : std::vector<AccurateRip::TrackResult>{};
-                                      rip.accurateRipMismatch = std::ranges::any_of(verified, [](const auto& track) {
-                                          return track.status == AccurateRip::VerifyStatus::Mismatch;
-                                      });
-                                      if(!rip.cancelled && rip.error.isEmpty()) {
-                                          showAccurateRipResults(Utils::getMainWindow(), verified, message);
-                                      }
-                                      done(rip);
-                                  });
-                          });
+                        const auto verified = verifier ? verifier->results() : std::vector<AccurateRip::TrackResult>{};
+                        rip.accurateRipMismatch = std::ranges::any_of(verified, [](const auto& track) {
+                            return track.status == AccurateRip::VerifyStatus::Mismatch;
+                        });
+                        if(!rip.cancelled && rip.error.isEmpty()) {
+                            showAccurateRipResults(Utils::getMainWindow(), verified, message);
+                        }
+                        done(rip);
+                    });
+            });
     });
 }
 

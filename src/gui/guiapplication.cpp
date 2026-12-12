@@ -58,7 +58,6 @@
 #include <core/application.h>
 #include <core/corepaths.h>
 #include <core/coresettings.h>
-#include <core/scripting/displayname.h>
 #include <core/database/database.h>
 #include <core/engine/audioencoderregistry.h>
 #include <core/engine/enginehandler.h>
@@ -72,6 +71,7 @@
 #include <core/playlist/playlistloader.h>
 #include <core/plugins/plugininfo.h>
 #include <core/plugins/pluginmanager.h>
+#include <core/scripting/displayname.h>
 #include <core/scripting/scriptcontextservice.h>
 #include <core/scripting/scriptregistry.h>
 #include <core/scripting/scripttypes.h>
@@ -667,8 +667,8 @@ bool GuiApplication::eventFilter(QObject* watched, QEvent* event)
                 && !file.endsWith(".zip"_L1, Qt::CaseInsensitive) && !QLibrary::isLibrary(file);
         };
         const auto* dragEvent = static_cast<QDragEnterEvent*>(event);
-        if(const auto* mimeData = dragEvent->mimeData(); !dragEvent->source() && mimeData
-                                                         && std::ranges::any_of(mimeData->urls(), isLocalMedia)) {
+        if(const auto* mimeData = dragEvent->mimeData();
+           !dragEvent->source() && mimeData && std::ranges::any_of(mimeData->urls(), isLocalMedia)) {
             event->ignore();
             return true;
         }

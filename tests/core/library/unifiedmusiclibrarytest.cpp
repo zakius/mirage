@@ -49,10 +49,10 @@
 #include <QLoggingCategory>
 #include <QRegularExpression>
 #include <QSignalSpy>
-#include <QTest>
 #include <QSqlError>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QThread>
 #include <QTimer>
 
@@ -675,7 +675,7 @@ TEST_F(UnifiedMusicLibraryTest, ProviderSearchReturnsOnlyTracksOutsideTheLibrary
     // Songs the library already holds, and repeated songs, appear once
     provider->searchResults = TrackList{providerTrack(u"1"_s, u"One"_s), providerTrack(u"yt-2"_s, u"Two"_s),
                                         providerTrack(u"yt-2"_s, u"Two"_s), providerTrack(u"yt-3"_s, u"Three"_s)};
-    const TrackList found = search(u"lord huron"_s);
+    const TrackList found   = search(u"lord huron"_s);
     ASSERT_EQ(found.size(), 2);
     EXPECT_EQ(found.at(0).filepath(), u"fake://server/song/yt-2"_s);
     EXPECT_EQ(found.at(1).filepath(), u"fake://server/song/yt-3"_s);

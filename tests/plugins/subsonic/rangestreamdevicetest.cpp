@@ -139,8 +139,8 @@ protected:
                                  QIODevice* /*outgoingData*/) override
     {
         const auto index = static_cast<size_t>(requests++);
-        lastReply = new WholeBodyReply(request, "0123456789"_ba, index < finishes.size() && finishes.at(index),
-                                       &aborted, this);
+        lastReply        = new WholeBodyReply(request, "0123456789"_ba, index < finishes.size() && finishes.at(index),
+                                              &aborted, this);
         return lastReply;
     }
 };

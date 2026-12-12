@@ -90,8 +90,8 @@ private:
             response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n";
         }
         const QByteArray body = path == "/target" ? "ok" : "";
-        socket->write(response + "Content-Length: " + QByteArray::number(body.size())
-                      + "\r\nConnection: close\r\n\r\n" + body);
+        socket->write(response + "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n"
+                      + body);
         socket->disconnectFromHost();
     }
 };

@@ -92,8 +92,8 @@ struct DiscRelease
 /*!
  * Sends an upload to a server: `createUpload`, then each file in chunks through `uploadTrack`, then `commitUpload`.
  * A chunk that fails on the network is resumed from the size `getUpload` reports, up to three times in a row. After
- * failed(), start() asks `getUpload` again and continues from what the server kept. A work folder set with setWorkFolder() is deleted once the
- * upload is committed or cancelled, or the uploader is destroyed.
+ * failed(), start() asks `getUpload` again and continues from what the server kept. A work folder set with
+ * setWorkFolder() is deleted once the upload is committed or cancelled, or the uploader is destroyed.
  */
 class Uploader : public QObject
 {

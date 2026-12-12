@@ -17,8 +17,8 @@
  *
  */
 
-#include "subsonicprovider.h"
 #include "subsonicupload.h"
+#include "subsonicprovider.h"
 
 #include "../cdda/cddadiscripper.h"
 #include "../cdda/cddatoc.h"
@@ -53,7 +53,7 @@ void ensureApplication()
 {
     if(!QCoreApplication::instance()) {
         static int argc{1};
-        static char name[] = "subsonicuploadtest";
+        static char name[]  = "subsonicuploadtest";
         static char* argv[] = {name, nullptr};
         new QCoreApplication(argc, argv);
     }
@@ -176,8 +176,7 @@ public:
     bool committed{false};
 
 protected:
-    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request,
-                                 QIODevice* outgoingData) override
+    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request, QIODevice* outgoingData) override
     {
         const QByteArray body = outgoingData ? outgoingData->readAll() : QByteArray{};
         const QString method  = request.url().path().section(u'/', -1);
@@ -255,9 +254,8 @@ private:
                 }
             }
             else {
-                createdTags = QJsonDocument::fromJson(
-                                  query.queryItemValue(u"tags"_s, QUrl::FullyDecoded).toUtf8())
-                                  .object();
+                createdTags
+                    = QJsonDocument::fromJson(query.queryItemValue(u"tags"_s, QUrl::FullyDecoded).toUtf8()).object();
                 for(const auto& track : createdTags.value("track"_L1).toArray()) {
                     slots.push_back({.disc   = track.toObject().value("disc"_L1).toInt(),
                                      .number = track.toObject().value("number"_L1).toInt(),
@@ -284,7 +282,7 @@ private:
             if(query.queryItemValue(u"offset"_s).toLongLong() != slot->data.size()) {
                 return error(0, u"Wrong offset"_s);
             }
-            slot->size = query.queryItemValue(u"size"_s).toLongLong();
+            slot->size     = query.queryItemValue(u"size"_s).toLongLong();
             const int call = static_cast<int>(calls.count(u"uploadTrack"_s));
             if(call == refuseUploadTrack) {
                 return error(0, u"No space left on the server"_s);
@@ -323,8 +321,8 @@ private:
             }
             committed = true;
             return ok({{u"album"_s, QJsonObject{{u"id"_s, u"al-1"_s},
-                                                 {u"name"_s, createdTags.value("album"_L1).toString()},
-                                                 {u"song"_s, QJsonArray{}}}}});
+                                                {u"name"_s, createdTags.value("album"_L1).toString()},
+                                                {u"song"_s, QJsonArray{}}}}});
         }
         if(method == "cancelUpload"_L1) {
             uploads.erase(uploadId);
@@ -357,7 +355,8 @@ protected:
         ASSERT_TRUE(m_dir.isValid());
         m_settings = std::make_unique<SettingsManager>(m_dir.filePath(u"settings.ini"_s));
         m_server   = std::make_shared<FakeServer>(m_settings.get());
-        m_account  = {.url = QUrl{u"http://music.test:4533"_s}, .username = u"alice"_s, .password = u"pw"_s, .scrobble = {}};
+        m_account
+            = {.url = QUrl{u"http://music.test:4533"_s}, .username = u"alice"_s, .password = u"pw"_s, .scrobble = {}};
     }
 
     QString writeFile(const QString& name, const QByteArray& data)
@@ -378,8 +377,11 @@ protected:
         int number{0};
         for(const QString& file : files) {
             ++number;
-            tags.tracks.push_back(
-                {.disc = 1, .number = number, .title = u"Track %1"_s.arg(number), .artists = {u"Artist"_s}, .file = file});
+            tags.tracks.push_back({.disc    = 1,
+                                   .number  = number,
+                                   .title   = u"Track %1"_s.arg(number),
+                                   .artists = {u"Artist"_s},
+                                   .file    = file});
         }
         return tags;
     }
@@ -639,7 +641,8 @@ TEST_F(SubsonicUploadTest, OffersUploadsOnlyWithTheExtensionAndTheUploadRole)
 TEST_F(SubsonicUploadTest, AsksLookupDiscWithTheDiscIdAndTocOfTheDisc)
 {
     // A published disc: MusicBrainz offsets, with the lead-in, of twelve tracks
-    const std::vector<int> offsets{150, 22767, 41887, 58317, 72102, 91375, 104652, 115380, 132165, 143932, 159870, 174597};
+    const std::vector<int> offsets{150,    22767,  41887,  58317,  72102,  91375,
+                                   104652, 115380, 132165, 143932, 159870, 174597};
     Cdda::CdToc toc{.firstTrackNumber = 1, .lastTrackNumber = 12, .leadoutSector = 267257 - 150, .tracks = {}};
     for(size_t i{0}; i < offsets.size(); ++i) {
         const int end = i + 1 < offsets.size() ? offsets.at(i + 1) : 267257;

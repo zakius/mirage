@@ -417,8 +417,8 @@ Track songToTrack(const QJsonObject& song, const QString& libraryPath)
     if(replayGain.contains("albumPeak"_L1)) {
         track.setRGAlbumPeak(static_cast<float>(replayGain.value("albumPeak"_L1).toDouble()));
     }
-    for(const auto& [field, tag] : {std::pair{"baseGain", "REPLAYGAIN_BASE_GAIN"},
-                                    std::pair{"fallbackGain", "REPLAYGAIN_FALLBACK_GAIN"}}) {
+    for(const auto& [field, tag] :
+        {std::pair{"baseGain", "REPLAYGAIN_BASE_GAIN"}, std::pair{"fallbackGain", "REPLAYGAIN_FALLBACK_GAIN"}}) {
         if(replayGain.contains(QLatin1String{field})) {
             track.replaceExtraTag(QString::fromLatin1(tag),
                                   {QString::number(replayGain.value(QLatin1String{field}).toDouble())});

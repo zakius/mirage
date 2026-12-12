@@ -41,8 +41,9 @@ public:
     using TrackEditable = std::function<bool(const Track&)>;
 
     LyricsPropertiesTab(const Track& track, std::shared_ptr<NetworkAccessManager> networkAccess,
-                        std::shared_ptr<LibraryProviderRegistry> libraryProviders, LyricsSaver* lyricsSaver, PlayerController* playerController, SettingsManager* settings,
-                        TrackEditable canEditTrack = {}, QWidget* parent = nullptr);
+                        std::shared_ptr<LibraryProviderRegistry> libraryProviders, LyricsSaver* lyricsSaver,
+                        PlayerController* playerController, SettingsManager* settings, TrackEditable canEditTrack = {},
+                        QWidget* parent = nullptr);
 
     void setTrackScope(const TrackList& tracks) override;
     [[nodiscard]] bool isAvailableForScope(const TrackList& tracks) const override;

@@ -90,10 +90,10 @@ void LyricsPlugin::initialise(const GuiPluginContext& context)
     });
 
     context.propertiesDialog->addTab(tr("Lyrics"), [this](const TrackList& tracks) {
-        return new LyricsPropertiesTab(
-            tracks.empty() ? Track{} : tracks.front(), m_networkAccess, m_libraryProviders, m_lyricsSaver,
-            m_playerController, m_settings,
-            [this](const Track& track) { return track.isMetadataEditable(m_audioLoader->canWriteMetadata(track)); });
+        return new LyricsPropertiesTab(tracks.empty() ? Track{} : tracks.front(), m_networkAccess, m_libraryProviders,
+                                       m_lyricsSaver, m_playerController, m_settings, [this](const Track& track) {
+                                           return track.isMetadataEditable(m_audioLoader->canWriteMetadata(track));
+                                       });
     });
 
     m_widgetProvider->registerWidget(u"Lyrics"_s, createLyricsWidget, tr("Lyrics"));
@@ -181,7 +181,8 @@ void LyricsPlugin::openSearchDialog(const Track& track) const
         return;
     }
 
-    auto* dialog = new LyricsSearchDialog(track, m_networkAccess, m_libraryProviders, m_lyricsSaver, m_settings, Utils::getMainWindow());
+    auto* dialog = new LyricsSearchDialog(track, m_networkAccess, m_libraryProviders, m_lyricsSaver, m_settings,
+                                          Utils::getMainWindow());
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
 }

@@ -31,8 +31,8 @@ class Track;
 
 namespace Fooyin::Scripting {
 //! Extra tags holding romanized names, set where they differ from the original (see the Subsonic plugin).
-constexpr auto TitleLatinTag  = "TITLELATIN";
-constexpr auto AlbumLatinTag  = "ALBUMLATIN";
+constexpr auto TitleLatinTag = "TITLELATIN";
+constexpr auto AlbumLatinTag = "ALBUMLATIN";
 //! One name per artist, in the order of Track::artists(); an artist without a romanized form keeps its name.
 constexpr auto ArtistLatinTag = "ARTISTLATIN";
 //! The romanized names of the artists that are not album artists, as %trackartist% lists them.
@@ -63,8 +63,7 @@ enum class NameDisplay : uint8_t
  */
 FYCORE_EXPORT QString displayName(const QString& original, const QString& romanized, NameDisplay display);
 //! Returns each of @p originals with the romanized form at the same index, as displayName() does.
-FYCORE_EXPORT QStringList displayNames(const QStringList& originals, const QStringList& romanized,
-                                       NameDisplay display);
+FYCORE_EXPORT QStringList displayNames(const QStringList& originals, const QStringList& romanized, NameDisplay display);
 
 //! A track's names as nameDisplay() asks, for places that show them without a script.
 struct TrackDisplayNames

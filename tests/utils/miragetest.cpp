@@ -24,20 +24,20 @@
 namespace Fooyin::Testing {
 TEST(MirageTest, GatesActionsMenusAndPagesForLocalMedia)
 {
-    for(const char* id : {"File.AddFiles", "File.AddFolders", "File.LoadPlaylist", "File.SavePlaylist",
-                          "File.SaveAllPlaylists", "File.OpenAudioCd", "Tracks.OpenFolder", "Tracks.ExportArtwork",
-                          "Fooyin.Menu.Tagging", "Tracks.ReloadTags", "Tracks.Convert.Preset.abc",
-                          "Tagging.QuickTagger.Mood.Calm", "Lyrics.Edit", "Fooyin.Page.Playlist.Saving",
-                          "Fooyin.Page.Playback.Decoding", "DirectoryBrowser"}) {
+    for(const char* id :
+        {"File.AddFiles", "File.AddFolders", "File.LoadPlaylist", "File.SavePlaylist", "File.SaveAllPlaylists",
+         "File.OpenAudioCd", "Tracks.OpenFolder", "Tracks.ExportArtwork", "Fooyin.Menu.Tagging", "Tracks.ReloadTags",
+         "Tracks.Convert.Preset.abc", "Tagging.QuickTagger.Mood.Calm", "Lyrics.Edit", "Fooyin.Page.Playlist.Saving",
+         "Fooyin.Page.Playback.Decoding", "DirectoryBrowser"}) {
         EXPECT_TRUE(Mirage::isLocalMediaId(Id{id})) << id;
     }
 }
 
 TEST(MirageTest, KeepsServerTrackActions)
 {
-    for(const char* id : {"File.AddStreamUrl", "File.NewPlaylist", "Tracks.OpenProperties", "Tracks.ViewArtwork",
-                          "Tracks.AddToCurrent", "Tracks.ToggleLove", "Fooyin.Page.Library.Subsonic",
-                          "Fooyin.Page.Lyrics.Sources", "TagEditor", "Lyrics"}) {
+    for(const char* id :
+        {"File.AddStreamUrl", "File.NewPlaylist", "Tracks.OpenProperties", "Tracks.ViewArtwork", "Tracks.AddToCurrent",
+         "Tracks.ToggleLove", "Fooyin.Page.Library.Subsonic", "Fooyin.Page.Lyrics.Sources", "TagEditor", "Lyrics"}) {
         EXPECT_FALSE(Mirage::isLocalMediaId(Id{id})) << id;
     }
 }

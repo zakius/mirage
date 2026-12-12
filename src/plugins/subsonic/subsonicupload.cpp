@@ -32,7 +32,7 @@ using namespace Qt::StringLiterals;
 
 constexpr qint64 DefaultChunkSize = 4LL * 1024 * 1024;
 //! Network failures in a row after which an upload stops and waits for the user.
-constexpr auto MaxFailures        = 3;
+constexpr auto MaxFailures = 3;
 
 namespace {
 QString joined(const QStringList& values)
@@ -79,12 +79,12 @@ UploadTags uploadTagsFromTracks(const TrackList& tracks)
         const int number = track.trackNumber().toInt();
         numbered         = numbered && number > 0 && slots.emplace(disc, number).second;
 
-        tags.tracks.push_back({.disc   = disc,
-                               .number = number,
-                               .title  = track.title().isEmpty() ? QFileInfo{track.filepath()}.completeBaseName()
-                                                                 : track.title(),
-                               .artists = track.artists(),
-                               .file   = track.filepath()});
+        tags.tracks.push_back(
+            {.disc    = disc,
+             .number  = number,
+             .title   = track.title().isEmpty() ? QFileInfo{track.filepath()}.completeBaseName() : track.title(),
+             .artists = track.artists(),
+             .file    = track.filepath()});
     }
 
     if(!numbered) {
@@ -162,7 +162,7 @@ std::vector<DiscRelease> discReleases(const QJsonObject& response)
 
         for(const auto& trackItem : toArray(object.value("track"_L1))) {
             const QJsonObject track = trackItem.toObject();
-            const QString artist = track.value("artist"_L1).toString();
+            const QString artist    = track.value("artist"_L1).toString();
             release.tracks.push_back({.disc    = release.discNumber,
                                       .number  = track.value("number"_L1).toInt(),
                                       .title   = track.value("title"_L1).toString(),
@@ -360,8 +360,8 @@ void Uploader::sendNext()
                            return;
                        }
 
-                       const auto received
-                           = static_cast<qint64>(response->value("uploadTrack"_L1).toObject().value("received"_L1).toDouble(-1));
+                       const auto received = static_cast<qint64>(
+                           response->value("uploadTrack"_L1).toObject().value("received"_L1).toDouble(-1));
                        if(received <= current.received || received > current.size) {
                            fail({.message = tr("The server stored an unexpected part of %1.").arg(current.file)});
                            return;
@@ -372,9 +372,8 @@ void Uploader::sendNext()
                        Q_EMIT progress(sentBytes(), totalBytes());
                        sendNext();
                    });
-    QObject::connect(m_reply, &QNetworkReply::uploadProgress, this, [this, sentBefore](qint64 sent, qint64) {
-        Q_EMIT progress(sentBefore + sent, totalBytes());
-    });
+    QObject::connect(m_reply, &QNetworkReply::uploadProgress, this,
+                     [this, sentBefore](qint64 sent, qint64) { Q_EMIT progress(sentBefore + sent, totalBytes()); });
 }
 
 void Uploader::sync()
@@ -382,35 +381,35 @@ void Uploader::sync()
     QUrlQuery params;
     params.addQueryItem(u"id"_s, m_uploadId);
 
-    m_reply = request(m_network, m_account, u"getUpload"_s, params, this,
-                      [this](std::optional<QJsonObject> response, const ApiError& error) {
-                          if(m_cancelled) {
-                              return;
-                          }
-                          if(!response) {
-                              if(error.code < 0 && ++m_failures < MaxFailures) {
-                                  sync();
-                              }
-                              else {
-                                  fail(error);
-                              }
-                              return;
-                          }
+    m_reply = request(
+        m_network, m_account, u"getUpload"_s, params, this,
+        [this](std::optional<QJsonObject> response, const ApiError& error) {
+            if(m_cancelled) {
+                return;
+            }
+            if(!response) {
+                if(error.code < 0 && ++m_failures < MaxFailures) {
+                    sync();
+                }
+                else {
+                    fail(error);
+                }
+                return;
+            }
 
-                          for(const auto& item : toArray(response->value("upload"_L1).toObject().value("track"_L1))) {
-                              const QJsonObject track = item.toObject();
-                              const auto slot         = std::ranges::find_if(m_slots, [&track](const Slot& s) {
-                                  return track.value("disc"_L1).toInt(1) == s.disc
-                                      && track.value("number"_L1).toInt() == s.number;
-                              });
-                              if(slot != m_slots.end()) {
-                                  slot->received = std::clamp(static_cast<qint64>(track.value("received"_L1).toDouble()),
-                                                              qint64{0}, slot->size);
-                              }
-                          }
-                          Q_EMIT progress(sentBytes(), totalBytes());
-                          sendNext();
-                      });
+            for(const auto& item : toArray(response->value("upload"_L1).toObject().value("track"_L1))) {
+                const QJsonObject track = item.toObject();
+                const auto slot         = std::ranges::find_if(m_slots, [&track](const Slot& s) {
+                    return track.value("disc"_L1).toInt(1) == s.disc && track.value("number"_L1).toInt() == s.number;
+                });
+                if(slot != m_slots.end()) {
+                    slot->received
+                        = std::clamp(static_cast<qint64>(track.value("received"_L1).toDouble()), qint64{0}, slot->size);
+                }
+            }
+            Q_EMIT progress(sentBytes(), totalBytes());
+            sendNext();
+        });
 }
 
 void Uploader::commit(bool replace)
