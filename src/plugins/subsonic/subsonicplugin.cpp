@@ -58,6 +58,8 @@
 #include <QMenu>
 #include <QMessageBox>
 
+#include <ranges>
+
 Q_LOGGING_CATEGORY(SUBSONIC_PLUGIN, "fy.subsonic.plugin")
 
 using namespace Qt::StringLiterals;
