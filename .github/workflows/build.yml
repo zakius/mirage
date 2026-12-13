@@ -28,6 +28,12 @@ on:
   release:
     types: [published]
 
+# A branch push and its pull request start one run each: the same group lets the newer cancel the older,
+# and a new push cancels the run of the commit it replaces
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   actions: write # needed to remove superseded build caches
   contents: write # needed for vcpkg cache and release upload
