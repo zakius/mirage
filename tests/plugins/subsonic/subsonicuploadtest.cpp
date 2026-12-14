@@ -760,8 +760,11 @@ TEST(SubsonicUploadTagsTest, AcceptsTheSuffixesOfTheExtension)
 }
 
 namespace {
+//! Lists the server's songs; with @p loadAccount, the provider loads the account first, as on start, and the fetch
+//! comes once @p ready is true.
 std::optional<TrackList> fetchAll(const std::shared_ptr<FakeServer>& server, const Subsonic::Account& account,
-                                  const QString& dbPath, std::vector<int>* fetched = nullptr)
+                                  const QString& dbPath, std::vector<int>* fetched = nullptr, bool loadAccount = false,
+                                  const std::function<bool()>& ready = {})
 {
     DbConnection::DbParams params;
     params.type     = u"QSQLITE"_s;
@@ -775,6 +778,10 @@ std::optional<TrackList> fetchAll(const std::shared_ptr<FakeServer>& server, con
     LibraryInfo library;
     library.path = Subsonic::SubsonicProvider::libraryPath(account);
     EXPECT_TRUE(provider.saveAccount(library.path, account));
+    if(loadAccount) {
+        provider.loadAccount(library.path);
+        EXPECT_TRUE(waitFor(ready));
+    }
 
     std::optional<std::optional<TrackList>> result;
     provider.fetchTracks(
@@ -812,6 +819,39 @@ TEST_F(SubsonicUploadTest, FetchesEverySongInFullPages)
     EXPECT_EQ(u"1233"_s, tracks->back().filepath().section(u'/', -1));
     EXPECT_TRUE(std::ranges::is_sorted(fetched));
     EXPECT_EQ(1234, fetched.back());
+}
+
+TEST_F(SubsonicUploadTest, TheSyncOnStartUsesTheListingStartedWithTheAccount)
+{
+    const auto asked = [this](const QString& method) {
+        return std::ranges::count(m_server->calls, method);
+    };
+    ASSERT_TRUE(fetchAll(m_server, m_account, m_dir.filePath(u"plain.db"_s)).has_value());
+    const auto pages = asked(u"search3"_s);
+
+    // The fetch comes while the listing runs
+    std::vector<int> fetched;
+    auto tracks = fetchAll(m_server, m_account, m_dir.filePath(u"running.db"_s), &fetched, true,
+                           [&asked, pages]() { return asked(u"search3"_s) > pages; });
+    ASSERT_TRUE(tracks.has_value());
+    EXPECT_EQ(250, tracks->size());
+    EXPECT_EQ(2 * pages, asked(u"search3"_s));
+    EXPECT_EQ(250, fetched.back());
+
+    // The fetch comes after the listing ended
+    QElapsedTimer sinceEnd;
+    tracks = fetchAll(m_server, m_account, m_dir.filePath(u"ended.db"_s), nullptr, true, [&asked, &sinceEnd]() {
+        if(asked(u"getStarred2"_s) < 3) {
+            return false;
+        }
+        if(!sinceEnd.isValid()) {
+            sinceEnd.start();
+        }
+        return sinceEnd.elapsed() > 100;
+    });
+    ASSERT_TRUE(tracks.has_value());
+    EXPECT_EQ(250, tracks->size());
+    EXPECT_EQ(3 * pages, asked(u"search3"_s));
 }
 
 TEST_F(SubsonicUploadTest, ListingFailsWhenAPageFails)
