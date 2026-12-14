@@ -472,6 +472,8 @@ set(SOURCES
     scripting/scripthighlighter.h
     scripting/scriptreferenceentries.cpp
     scripting/scriptreferenceentries.h
+    search/librarysearchindex.cpp
+    search/librarysearchindex.h
     search/searchcontroller.cpp
     search/searchcontroller.h
     search/searchwidget.cpp

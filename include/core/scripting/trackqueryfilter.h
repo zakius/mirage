@@ -63,6 +63,9 @@ public:
 
     [[nodiscard]] static bool matchesSearch(const QString& text, const QString& search, ScriptSearchMode mode,
                                             bool phraseMatch = false);
+    // matchesSearch for text and a non-empty search already folded with Utils::foldForSearch
+    [[nodiscard]] static bool matchesFoldedSearch(const QString& foldedText, const QString& foldedSearch,
+                                                  ScriptSearchMode mode, bool phraseMatch = false);
 
     [[nodiscard]] TrackList filter(const QString& search, const TrackList& tracks, const ScriptContext& context = {});
     [[nodiscard]] PlaylistTrackList filter(const QString& search, const PlaylistTrackList& tracks,

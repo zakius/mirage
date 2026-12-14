@@ -20,6 +20,7 @@
 #include "searchwidget.h"
 
 #include "internalguisettings.h"
+#include "librarysearchindex.h"
 #include "playlist/playlistcontroller.h"
 #include "playlist/playlistuicontroller.h"
 #include "playlist/playlistwidget.h"
@@ -59,6 +60,7 @@ SearchWidget::SearchWidget(SearchController* controller, PlaylistController* pla
     , m_playlistHandler{m_playlistController->playlistHandler()}
     , m_library{library}
     , m_settings{settings}
+    , m_libraryIndex{std::make_shared<LibrarySearchIndex>()}
     , m_searchBox{new QLineEdit(this)}
     , m_defaultPlaceholder{tr("Search library…")}
     , m_mode{SearchMode::Library}
@@ -88,6 +90,16 @@ SearchWidget::SearchWidget(SearchController* controller, PlaylistController* pla
             m_searchTimer.start((m_settings->value<Settings::Gui::SearchAutoDelay>() + 1) * 30, this);
         }
     });
+    // Searches still running keep the index they started with
+    const auto replaceIndex = [this]() {
+        m_libraryIndex = std::make_shared<LibrarySearchIndex>();
+    };
+    QObject::connect(m_library, &MusicLibrary::tracksLoaded, this, replaceIndex);
+    QObject::connect(m_library, &MusicLibrary::tracksAdded, this, replaceIndex);
+    QObject::connect(m_library, &MusicLibrary::tracksMetadataChanged, this, replaceIndex);
+    QObject::connect(m_library, &MusicLibrary::tracksUpdated, this, replaceIndex);
+    QObject::connect(m_library, &MusicLibrary::tracksDeleted, this, replaceIndex);
+    QObject::connect(m_library, &MusicLibrary::tracksSorted, this, replaceIndex);
     QObject::connect(m_searchController, &SearchController::connectionChanged, this, [this](const Id& widgetId) {
         if(widgetId == id()) {
             updateConnectedState();
@@ -576,9 +588,13 @@ void SearchWidget::searchChanged(bool enterKey)
     const auto request          = currentSearchRequest();
     const uint64_t requestToken = ++m_searchRequestToken;
 
-    Utils::asyncExec([search = request.text, emptyMode = request.emptyMode, tracks = getTracksToSearch(mode)]() {
+    Utils::asyncExec([search = request.text, emptyMode = request.emptyMode, tracks = getTracksToSearch(mode),
+                      index = mode == SearchMode::Library ? m_libraryIndex : nullptr]() {
         if(search.isEmpty()) {
             return emptyMode == EmptySearchMode::ShowAll ? tracks : PlaylistTrackList{};
+        }
+        if(index) {
+            return index->filter(search, tracks);
         }
         TrackQueryFilter filter;
         return filter.filter(search, tracks);
