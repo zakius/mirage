@@ -911,6 +911,39 @@ TEST_F(SubsonicUploadTest, TheListingOnStartAsksForTheNamesTheServerGaveLastTime
     EXPECT_FALSE(started.lastListingRomanized);
 }
 
+TEST_F(SubsonicUploadTest, RemovingAnAccountStopsTheListingStartedWithIt)
+{
+    const QString dbPath = m_dir.filePath(u"mirage.db"_s);
+    // A start that saw the extension lets the next one list as soon as the account loads
+    m_server->romanizationExtension = true;
+    ASSERT_TRUE(fetchAll(m_server, m_account, dbPath, nullptr, true, []() { return true; }).has_value());
+
+    DbConnection::DbParams params;
+    params.type     = u"QSQLITE"_s;
+    params.filePath = dbPath;
+    auto dbPool     = DbConnectionPool::create(params, u"subsonic-remove-test"_s);
+    const DbConnectionHandler handler{dbPool};
+    Subsonic::SubsonicProvider provider{m_server, dbPool};
+    const QString libraryPath = Subsonic::SubsonicProvider::libraryPath(m_account);
+
+    const auto before = m_server->calls.size();
+    provider.loadAccount(libraryPath);
+    provider.removeAccount(libraryPath);
+    QElapsedTimer sinceRemoval;
+    sinceRemoval.start();
+    waitFor([&sinceRemoval]() { return sinceRemoval.elapsed() > 200; });
+
+    // The pages asked for with the account are all that is asked
+    const QStringList calls = m_server->calls.mid(before);
+    EXPECT_EQ(3, calls.count(u"search3"_s));
+    EXPECT_FALSE(calls.contains(u"getStarred2"_s));
+
+    // The server's answer after the removal is not stored
+    const QString field = u"Romanization"_s;
+    const auto server   = AccountStore{dbPool}.load(u"SubsonicServer/"_s + libraryPath, {field});
+    EXPECT_TRUE(!server || !server->contains(field) || server->at(field).isEmpty());
+}
+
 TEST_F(SubsonicUploadTest, ListingFailsWhenAPageFails)
 {
     // Pages after it may already be on their way

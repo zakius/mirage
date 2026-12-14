@@ -346,9 +346,9 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
     }
 
     fetchServerInfo(libraryPath, account, [this, state, hadRomanization, romanizationField]() {
-        // A server that can't be reached keeps what was known
+        // A server that can't be reached keeps what was known, and a removed account keeps nothing
         const bool romanization = hasRomanization(state->libraryPath);
-        if(romanization != hadRomanization) {
+        if(romanization != hadRomanization && accountForPath(state->libraryPath)) {
             std::ignore = m_accountStore.save(serverKey(state->libraryPath),
                                               {{romanizationField, romanization ? u"1"_s : u"0"_s}});
         }
@@ -369,7 +369,7 @@ bool SubsonicProvider::saveAccount(const QString& libraryPath, const Account& ac
     if(!m_accountStore.save(accountKey(libraryPath), values)) {
         return false;
     }
-    m_prefetches.erase(libraryPath);
+    dropPrefetch(libraryPath);
 
     const std::scoped_lock lock{m_mutex};
     m_accounts[libraryPath] = account;
@@ -380,7 +380,7 @@ void SubsonicProvider::removeAccount(const QString& libraryPath)
 {
     std::ignore = m_accountStore.remove(accountKey(libraryPath), accountFields());
     std::ignore = m_accountStore.remove(serverKey(libraryPath), {QString::fromLatin1(RomanizationField)});
-    m_prefetches.erase(libraryPath);
+    dropPrefetch(libraryPath);
 
     const std::scoped_lock lock{m_mutex};
     m_accounts.erase(libraryPath);
@@ -391,6 +391,14 @@ void SubsonicProvider::removeAccount(const QString& libraryPath)
     m_uploadRole.erase(libraryPath);
     m_lyricsKinds.erase(libraryPath);
     m_radioOptions.erase(libraryPath);
+}
+
+void SubsonicProvider::dropPrefetch(const QString& libraryPath)
+{
+    // Its listing stops; a sync that took it over keeps it
+    if(const auto node = m_prefetches.extract(libraryPath)) {
+        node.mapped()->state->listed = true;
+    }
 }
 
 void SubsonicProvider::fetchServerInfo(const QString& libraryPath, const Account& account, std::function<void()> done)
