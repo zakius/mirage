@@ -200,7 +200,9 @@ Subsonic API documentation.
   positive `offset` shows the lyrics sooner, as in LRC. When the name display changes, the playing track's lyrics are
   searched again, so the layers switch at once.
 - **Romanized names.** If `getOpenSubsonicExtensions` lists `romanization` v1 (asked when an account loads, is saved
-  and syncs), sync, search and `getPlaylist` send `romanization=both`. The `…Latin` fields of songs become extra tags,
+  and syncs), sync, search and `getPlaylist` send `romanization=both`. The sync on start goes by the answer from the
+  last start (`SubsonicServer/<library path>` in the account store), so its listing starts before the server answers;
+  if the answer changed, the songs are listed again. The `…Latin` fields of songs become extra tags,
   named in `core/scripting/displayname.h`: `TITLELATIN`, `ALBUMLATIN`, `ARTISTLATIN` (one name per artist from
   `artists[].nameLatin`, an artist without one keeping its name; or `artistLatin`), `TRACKARTISTLATIN` (the artists that
   `%trackartist%` lists) and `ALBUMARTISTLATIN` (from `albumArtists[].nameLatin`, or `displayAlbumArtistLatin`). They
