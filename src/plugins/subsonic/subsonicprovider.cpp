@@ -26,7 +26,9 @@
 
 #include <QJsonArray>
 #include <QLoggingCategory>
+#include <QTimer>
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <ranges>
@@ -44,6 +46,8 @@ constexpr auto PagesAhead = 3;
 constexpr auto SearchSongCount = 50;
 //! Subsonic error code for a missing or empty required parameter.
 constexpr int MissingParameterCode = 10;
+//! How long a listing started with the account waits for the sync on start to take it after it ended.
+constexpr auto PrefetchLifetime = std::chrono::minutes{1};
 
 constexpr auto UrlField      = "Url";
 constexpr auto UsernameField = "Username";
@@ -315,11 +319,21 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
     auto state         = std::make_shared<SyncState>();
     state->libraryPath = libraryPath;
     state->account     = account;
-    state->callback    = [weak = std::weak_ptr{prefetch}](std::optional<TrackList> tracks) {
-        if(const auto unclaimed = weak.lock()) {
-            unclaimed->done   = true;
-            unclaimed->tracks = std::move(tracks);
+    state->callback    = [this, libraryPath, weak = std::weak_ptr{prefetch}](std::optional<TrackList> tracks) {
+        const auto unclaimed = weak.lock();
+        if(!unclaimed) {
+            return;
         }
+        unclaimed->done   = true;
+        unclaimed->tracks = std::move(tracks);
+        // The listing is for the sync on start; if no sync takes it soon, as when that one was cancelled, the next
+        // asks the server again
+        QTimer::singleShot(PrefetchLifetime, this, [this, libraryPath, weak]() {
+            const auto it = m_prefetches.find(libraryPath);
+            if(it != m_prefetches.end() && it->second == weak.lock()) {
+                m_prefetches.erase(it);
+            }
+        });
     };
     state->progress = [](int /*fetched*/) {
     };
