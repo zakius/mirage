@@ -70,6 +70,8 @@ struct ApiError
 
 //! Receives the "subsonic-response" object of a successful call, or std::nullopt and the error.
 using ResponseCallback = std::function<void(std::optional<QJsonObject> response, ApiError error)>;
+//! Receives the unread body of a call's reply (parseResponse()), or std::nullopt and the network error.
+using BodyCallback = std::function<void(std::optional<QByteArray> body, ApiError error)>;
 
 //! Returns the server URL the user typed in @p address, with https for an address without a scheme.
 [[nodiscard]] QUrl serverUrl(const QString& address);
@@ -83,6 +85,12 @@ using ResponseCallback = std::function<void(std::optional<QJsonObject> response,
 //! Calls the API @p method and invokes @p callback in the thread of @p context.
 QNetworkReply* request(QNetworkAccessManager* network, const Account& account, const QString& method,
                        const QUrlQuery& params, QObject* context, ResponseCallback callback);
+//! Calls the API @p method like request(), but leaves reading the reply to @p callback, so that a large one can be
+//! read in a worker thread.
+QNetworkReply* requestBody(QNetworkAccessManager* network, const Account& account, const QString& method,
+                           const QUrlQuery& params, QObject* context, BodyCallback callback);
+//! Returns the "subsonic-response" object of the reply @p body, or std::nullopt and sets @p error to what it reports.
+[[nodiscard]] std::optional<QJsonObject> parseResponse(const QByteArray& body, ApiError& error);
 //! Calls the API @p method like request(), with the parameters and authentication as a form in the body (OpenSubsonic
 //! extension `formPost`), so they can be longer than a URL allows.
 QNetworkReply* postForm(QNetworkAccessManager* network, const Account& account, const QString& method,

@@ -159,6 +159,11 @@ public:
     bool albumExists{false};
     //! search3 answers every page with the first songs.
     bool ignoreSongOffset{false};
+    //! search3 fails for the page at this offset.
+    int failSongOffset{-1};
+    //! The songs the server holds, and the most search3 sends per page (0 for as many as asked).
+    int songTotal{250};
+    int songCap{100};
     //! The uploadTrack call (counting from 1) that stores two bytes and then drops the connection.
     int dropUploadTrack{0};
     //! The uploadTrack call (counting from 1) that the server refuses with an API error.
@@ -235,10 +240,14 @@ private:
             return ok({{u"openSubsonicExtensions"_s, extensions}});
         }
         if(method == "search3"_L1) {
-            // A server holding 250 songs that caps songCount at 100
             const int offset = ignoreSongOffset ? 0 : query.queryItemValue(u"songOffset"_s).toInt();
+            if(offset == failSongOffset) {
+                return error(0, u"Database is locked"_s);
+            }
+            const int asked = query.queryItemValue(u"songCount"_s).toInt();
+            const int count = songCap > 0 ? std::min(songCap, asked) : asked;
             QJsonArray songs;
-            for(int i = offset; i < std::min(250, offset + 100); ++i) {
+            for(int i = offset; i < std::min(songTotal, offset + count); ++i) {
                 songs.append(QJsonObject{{u"id"_s, QString::number(i)}, {u"title"_s, u"t"_s}});
             }
             return ok({{u"searchResult3"_s, QJsonObject{{u"song"_s, songs}}}});
@@ -790,6 +799,26 @@ TEST_F(SubsonicUploadTest, FetchesEverySongFromAServerThatCapsPages)
     ASSERT_FALSE(fetched.empty());
     EXPECT_TRUE(std::ranges::is_sorted(fetched));
     EXPECT_EQ(250, fetched.back());
+}
+
+TEST_F(SubsonicUploadTest, FetchesEverySongInFullPages)
+{
+    m_server->songTotal = 1234;
+    m_server->songCap   = 0;
+    std::vector<int> fetched;
+    const auto tracks = fetchAll(m_server, m_account, m_dir.filePath(u"mirage.db"_s), &fetched);
+    ASSERT_TRUE(tracks.has_value());
+    ASSERT_EQ(1234, tracks->size());
+    EXPECT_EQ(u"1233"_s, tracks->back().filepath().section(u'/', -1));
+    EXPECT_TRUE(std::ranges::is_sorted(fetched));
+    EXPECT_EQ(1234, fetched.back());
+}
+
+TEST_F(SubsonicUploadTest, ListingFailsWhenAPageFails)
+{
+    // Pages after it may already be on their way
+    m_server->failSongOffset = 100;
+    EXPECT_FALSE(fetchAll(m_server, m_account, m_dir.filePath(u"mirage.db"_s)).has_value());
 }
 
 TEST_F(SubsonicUploadTest, StopsListingWhenTheServerIgnoresTheOffset)

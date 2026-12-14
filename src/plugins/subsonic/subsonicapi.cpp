@@ -229,8 +229,22 @@ QNetworkRequest apiRequest(const QUrl& url)
     return request;
 }
 
+std::optional<QJsonObject> parseResponse(const QByteArray& body, ApiError& error)
+{
+    const QJsonObject response = QJsonDocument::fromJson(body).object().value("subsonic-response"_L1).toObject();
+    if(response.value("status"_L1).toString() != "ok"_L1) {
+        const QJsonObject failure = response.value("error"_L1).toObject();
+        const QString message     = failure.value("message"_L1).toString();
+        error                     = {.code      = failure.value("code"_L1).toInt(-1),
+                                     .message   = message.isEmpty() ? u"Invalid server response"_s : message,
+                                     .duplicate = failure.value("duplicate"_L1).toBool()};
+        return {};
+    }
+    return response;
+}
+
 namespace {
-void handleReply(QNetworkReply* reply, QObject* context, ResponseCallback callback)
+void handleReplyBody(QNetworkReply* reply, QObject* context, BodyCallback callback)
 {
     QObject::connect(reply, &QNetworkReply::finished, context, [reply, callback = std::move(callback)]() {
         reply->deleteLater();
@@ -241,19 +255,19 @@ void handleReply(QNetworkReply* reply, QObject* context, ResponseCallback callba
             callback({}, {.message = replyError(reply)});
             return;
         }
+        callback(reply->readAll(), {});
+    });
+}
 
-        const QJsonObject response
-            = QJsonDocument::fromJson(reply->readAll()).object().value("subsonic-response"_L1).toObject();
-        if(response.value("status"_L1).toString() != "ok"_L1) {
-            const QJsonObject error = response.value("error"_L1).toObject();
-            const QString message   = error.value("message"_L1).toString();
-            callback({}, {.code      = error.value("code"_L1).toInt(-1),
-                          .message   = message.isEmpty() ? u"Invalid server response"_s : message,
-                          .duplicate = error.value("duplicate"_L1).toBool()});
+void handleReply(QNetworkReply* reply, QObject* context, ResponseCallback callback)
+{
+    handleReplyBody(reply, context, [callback = std::move(callback)](std::optional<QByteArray> body, ApiError error) {
+        if(!body) {
+            callback({}, error);
             return;
         }
-
-        callback(response, {});
+        auto response = parseResponse(*body, error);
+        callback(std::move(response), error);
     });
 }
 } // namespace
@@ -263,6 +277,14 @@ QNetworkReply* request(QNetworkAccessManager* network, const Account& account, c
 {
     auto* reply = network->get(apiRequest(apiUrl(account, method, params)));
     handleReply(reply, context, std::move(callback));
+    return reply;
+}
+
+QNetworkReply* requestBody(QNetworkAccessManager* network, const Account& account, const QString& method,
+                           const QUrlQuery& params, QObject* context, BodyCallback callback)
+{
+    auto* reply = network->get(apiRequest(apiUrl(account, method, params)));
+    handleReplyBody(reply, context, std::move(callback));
     return reply;
 }
 

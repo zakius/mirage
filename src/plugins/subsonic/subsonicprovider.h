@@ -34,6 +34,7 @@ namespace Fooyin {
 class NetworkAccessManager;
 
 namespace Subsonic {
+struct SongPage;
 struct SyncState;
 
 /*!
@@ -104,7 +105,8 @@ Q_SIGNALS:
 private:
     void finishSync(const std::shared_ptr<SyncState>& state);
 
-    void fetchSongs(const std::shared_ptr<SyncState>& state, int offset);
+    void fetchSongs(const std::shared_ptr<SyncState>& state);
+    void addSongPages(const std::shared_ptr<SyncState>& state);
     void fetchAlbumList(const std::shared_ptr<SyncState>& state, int offset);
     void fetchNextAlbum(const std::shared_ptr<SyncState>& state);
 
