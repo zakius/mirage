@@ -602,6 +602,28 @@ TEST_F(SubsonicPlaylistTest, SyncsOnStartWithoutWaitingForTheLibraryFetch)
     EXPECT_FALSE(m_server->changed());
 }
 
+TEST_F(SubsonicPlaylistTest, EditsUnsavedAtExitSurviveTheSyncOnStart)
+{
+    addServer();
+    auto* playlist = playlistNamed(u"Mix"_s);
+    ASSERT_NE(nullptr, playlist);
+    // The push has not happened when the app closes
+    m_mirror->setPushDelay(1h);
+    m_handler->replacePlaylistTracks(playlist->id(), {libraryTrack(m_libraryPath, 1)});
+
+    // The next start
+    m_mirror = std::make_unique<Subsonic::PlaylistMirror>(m_provider.get(), m_libraryManager.get(), m_library.get(),
+                                                          m_handler.get());
+    m_mirror->setPushDelay(10ms);
+    Q_EMIT m_handler->playlistsPopulated();
+    processEventsFor(200ms);
+    EXPECT_EQ(1, playlist->trackCount());
+
+    finishFetch({1, 2, 3});
+    ASSERT_TRUE(waitFor([this]() { return m_server->playlists.at(u"1"_s).songs.size() == 1; }));
+    EXPECT_EQ(1, playlist->trackCount());
+}
+
 TEST_F(SubsonicPlaylistTest, SyncsAgainPeriodically)
 {
     m_mirror->setResyncInterval(100ms);
