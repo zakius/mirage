@@ -424,11 +424,12 @@ they rebase easily:
 - `mirage` adds the plugin in its own directory. Outside it, it changes `src/plugins/CMakeLists.txt` and a few lines
   for the application name, the library settings page and `LibraryManager::addLibrary()`.
 
-To update:
+To update, fetch fooyin by its URL: the clone has no remote for it, so tools that pick a pull request's repository
+from the remotes can't open one against fooyin.
 
 ```
-git fetch upstream
-git rebase upstream/master library-providers
+git fetch --tags https://github.com/fooyin/fooyin.git master
+git rebase FETCH_HEAD library-providers
 git rebase library-providers mirage
 cmake --build --preset debug && ctest --preset debug
 ```
