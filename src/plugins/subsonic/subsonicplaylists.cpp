@@ -139,7 +139,16 @@ PlaylistMirror::PlaylistMirror(SubsonicProvider* provider, LibraryManager* libra
     // Playlists are synced on start, once the stored playlists and tracks are loaded, without waiting for the slow
     // fetch of the whole library, and again every few minutes. Songs the library lacks are built from the server's
     // answer until the fetched tracks have been applied; the sync after that refers to library tracks.
-    QObject::connect(m_playlistHandler, &PlaylistHandler::playlistsPopulated, this, [this]() {
+    // Edits a previous run could not send are marked first, so no sync undoes them.
+    const auto markUnsavedEdits = [this]() {
+        for(const Playlist* playlist : m_playlistHandler->playlists()) {
+            if(playlist->hasExtraProperty(QString::fromLatin1(UnsavedProperty))) {
+                m_dirtyPlaylists.try_emplace(playlistKey(playlist), 0);
+            }
+        }
+    };
+    QObject::connect(m_playlistHandler, &PlaylistHandler::playlistsPopulated, this, [this, markUnsavedEdits]() {
+        markUnsavedEdits();
         syncAllPlaylists();
         m_resyncTimer.start();
     });
@@ -173,15 +182,11 @@ PlaylistMirror::PlaylistMirror(SubsonicProvider* provider, LibraryManager* libra
     QObject::connect(&m_pushTimer, &QTimer::timeout, this, &PlaylistMirror::pushPlaylists);
 
     QObject::connect(m_library, &MusicLibrary::scanFinished, this,
-                     [this](int /*id*/, ScanRequest::Type type, bool cancelled) {
+                     [this, markUnsavedEdits](int /*id*/, ScanRequest::Type type, bool cancelled) {
                          if(type != ScanRequest::Library || cancelled) {
                              return;
                          }
-                         for(const Playlist* playlist : m_playlistHandler->playlists()) {
-                             if(playlist->hasExtraProperty(QString::fromLatin1(UnsavedProperty))) {
-                                 m_dirtyPlaylists.try_emplace(playlistKey(playlist), 0);
-                             }
-                         }
+                         markUnsavedEdits();
                          for(const QString& libraryPath : std::exchange(m_pendingPlaylistSyncs, {})) {
                              syncPlaylists(libraryPath);
                          }
