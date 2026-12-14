@@ -117,9 +117,7 @@ See [BUILD.md](BUILD.md) for dependencies, build options, and installation instr
 
 ## Platform support
 
-fooyin is developed and supported on Linux and Windows. Build configurations and CI workflows are also maintained for macOS.
-
-Official macOS support is coming soon.
+mirage is built and tested on Linux, FreeBSD and Windows. fooyin's macOS code stays in the tree but isn't built or tested here.
 
 ## Documentation and support
 
