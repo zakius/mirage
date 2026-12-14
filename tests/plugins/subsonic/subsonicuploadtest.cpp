@@ -36,6 +36,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
@@ -44,6 +45,7 @@
 
 #include <cstring>
 #include <map>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -69,24 +71,32 @@ bool waitFor(const std::function<bool()>& condition)
     return condition();
 }
 
-//! A reply that finishes on the next event loop turn, with a body or a network error.
+//! A reply that finishes on the next event loop turn, with a body or a network error; a held one once released.
 class Reply : public QNetworkReply
 {
 public:
     Reply(const QNetworkRequest& request, QNetworkAccessManager::Operation operation, QByteArray body,
-          bool networkError, QObject* parent)
+          bool networkError, bool held, QObject* parent)
         : QNetworkReply{parent}
         , m_body{std::move(body)}
+        , m_networkError{networkError}
     {
         setRequest(request);
         setUrl(request.url());
         setOperation(operation);
         QIODevice::open(ReadOnly | Unbuffered);
-        QTimer::singleShot(0, this, [this, networkError]() {
+        if(!held) {
+            release();
+        }
+    }
+
+    void release()
+    {
+        QTimer::singleShot(0, this, [this]() {
             if(m_finished) {
                 return;
             }
-            if(networkError) {
+            if(m_networkError) {
                 setError(RemoteHostClosedError, u"closed"_s);
                 m_body.clear();
             }
@@ -134,6 +144,7 @@ private:
     }
 
     QByteArray m_body;
+    bool m_networkError{false};
     bool m_finished{false};
 };
 
@@ -162,6 +173,8 @@ public:
     bool ignoreSongOffset{false};
     //! search3 fails for the page at this offset.
     int failSongOffset{-1};
+    //! search3 holds back the page at this offset until releaseHeld().
+    int holdSongOffset{-1};
     //! The songs the server holds, and the most search3 sends per page (0 for as many as asked).
     int songTotal{250};
     int songCap{100};
@@ -194,7 +207,24 @@ protected:
         const QJsonObject response = handle(method, query, body, drop);
         const QByteArray data
             = QJsonDocument{QJsonObject{{u"subsonic-response"_s, response}}}.toJson(QJsonDocument::Compact);
-        return new Reply(request, operation, data, drop, this);
+        const bool held = method == "search3"_L1 && holdSongOffset >= 0
+                       && query.queryItemValue(u"songOffset"_s).toInt() == holdSongOffset;
+        auto* reply     = new Reply(request, operation, data, drop, held, this);
+        if(held) {
+            m_held.emplace_back(reply);
+        }
+        return reply;
+    }
+
+public:
+    void releaseHeld()
+    {
+        holdSongOffset = -1;
+        for(const QPointer<Reply>& reply : std::exchange(m_held, {})) {
+            if(reply) {
+                reply->release();
+            }
+        }
     }
 
 private:
@@ -357,6 +387,8 @@ private:
         }
         return error(0, u"Unknown method"_s);
     }
+
+    std::vector<QPointer<Reply>> m_held;
 };
 
 class SubsonicUploadTest : public ::testing::Test
@@ -827,25 +859,40 @@ TEST_F(SubsonicUploadTest, FetchesEverySongInFullPages)
 
 TEST_F(SubsonicUploadTest, TheSyncOnStartUsesTheListingStartedWithTheAccount)
 {
-    const auto asked = [this](const QString& method) {
-        return std::ranges::count(m_server->calls, method);
+    // A listing asks for its first page once. The pages after it vary with the order the pool reads them in.
+    const auto listings = [this]() {
+        int count{0};
+        for(size_t call{0}; call < m_server->queries.size(); ++call) {
+            if(m_server->calls.at(static_cast<qsizetype>(call)) == "search3"_L1
+               && m_server->queries.at(call).queryItemValue(u"songOffset"_s) == "0"_L1) {
+                ++count;
+            }
+        }
+        return count;
     };
     ASSERT_TRUE(fetchAll(m_server, m_account, m_dir.filePath(u"plain.db"_s)).has_value());
-    const auto pages = asked(u"search3"_s);
+    ASSERT_EQ(1, listings());
 
-    // The fetch comes while the listing runs
+    // The fetch comes while the listing runs: the server holds back its first page until then
+    m_server->holdSongOffset = 0;
     std::vector<int> fetched;
-    auto tracks = fetchAll(m_server, m_account, m_dir.filePath(u"running.db"_s), &fetched, true,
-                           [&asked, pages]() { return asked(u"search3"_s) > pages; });
+    auto tracks = fetchAll(m_server, m_account, m_dir.filePath(u"running.db"_s), &fetched, true, [this, &listings]() {
+        if(listings() < 2) {
+            return false;
+        }
+        QTimer::singleShot(0, m_server.get(), [this]() { m_server->releaseHeld(); });
+        return true;
+    });
     ASSERT_TRUE(tracks.has_value());
     EXPECT_EQ(250, tracks->size());
-    EXPECT_EQ(2 * pages, asked(u"search3"_s));
+    EXPECT_EQ(2, listings());
+    ASSERT_FALSE(fetched.empty());
     EXPECT_EQ(250, fetched.back());
 
     // The fetch comes after the listing ended
     QElapsedTimer sinceEnd;
-    tracks = fetchAll(m_server, m_account, m_dir.filePath(u"ended.db"_s), nullptr, true, [&asked, &sinceEnd]() {
-        if(asked(u"getStarred2"_s) < 3) {
+    tracks = fetchAll(m_server, m_account, m_dir.filePath(u"ended.db"_s), nullptr, true, [this, &sinceEnd]() {
+        if(m_server->calls.count(u"getStarred2"_s) < 3) {
             return false;
         }
         if(!sinceEnd.isValid()) {
@@ -855,7 +902,7 @@ TEST_F(SubsonicUploadTest, TheSyncOnStartUsesTheListingStartedWithTheAccount)
     });
     ASSERT_TRUE(tracks.has_value());
     EXPECT_EQ(250, tracks->size());
-    EXPECT_EQ(3 * pages, asked(u"search3"_s));
+    EXPECT_EQ(3, listings());
 }
 
 TEST_F(SubsonicUploadTest, TheListingOnStartAsksForTheNamesTheServerGaveLastTime)
