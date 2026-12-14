@@ -643,6 +643,22 @@ TEST_F(SubsonicPlaylistTest, ComparesOwnersWithoutCase)
     EXPECT_TRUE(playlistNamed(u"Bob's"_s)->isLocked());
 }
 
+TEST_F(SubsonicPlaylistTest, SigningInAsAnotherUserLocksTheirPlaylistsAnew)
+{
+    m_server->playlists[u"2"_s] = {.name = u"Bob's"_s, .owner = u"bob"_s, .songs = {u"3"_s}};
+    addServer();
+    ASSERT_FALSE(playlistNamed(u"Mix"_s)->isLocked());
+    ASSERT_TRUE(playlistNamed(u"Bob's"_s)->isLocked());
+
+    // The settings page keeps the library path when the user name changes
+    Subsonic::Account bob{m_account};
+    bob.username = u"bob"_s;
+    ASSERT_TRUE(m_provider->saveAccount(m_libraryPath, bob));
+    sync();
+    EXPECT_TRUE(playlistNamed(u"Mix"_s)->isLocked());
+    EXPECT_FALSE(playlistNamed(u"Bob's"_s)->isLocked());
+}
+
 TEST_F(SubsonicPlaylistTest, SyncsLockReadOnlyPlaylistsAgain)
 {
     m_server->playlists[u"2"_s] = {.name = u"Bob's"_s, .owner = u"bob"_s, .songs = {u"3"_s}};
