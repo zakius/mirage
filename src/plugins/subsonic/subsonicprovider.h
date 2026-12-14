@@ -34,6 +34,7 @@ namespace Fooyin {
 class NetworkAccessManager;
 
 namespace Subsonic {
+struct Prefetch;
 struct SongPage;
 struct SyncState;
 
@@ -60,7 +61,8 @@ public:
     [[nodiscard]] static QString libraryPath(const Account& account);
     [[nodiscard]] bool isProviderPath(const QString& path) const;
 
-    //! Loads the stored account of the library at @p libraryPath.
+    //! Loads the stored account of the library at @p libraryPath and starts listing its songs for the next
+    //! fetchTracks().
     void loadAccount(const QString& libraryPath);
     bool saveAccount(const QString& libraryPath, const Account& account);
     void removeAccount(const QString& libraryPath);
@@ -129,6 +131,8 @@ private:
     std::set<QString> m_lyricsKinds;
     //! By library path, the radio options of servers with the extension `oasis` v2.
     std::map<QString, RadioOptions> m_radioOptions;
+    //! By library path, listings started by loadAccount() that no fetchTracks() has taken yet.
+    std::map<QString, std::shared_ptr<Prefetch>> m_prefetches;
 };
 } // namespace Subsonic
 } // namespace Fooyin

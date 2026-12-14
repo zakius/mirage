@@ -103,6 +103,15 @@ struct SyncState
     bool listed{false};
 };
 
+//! A listing started when the account was loaded, for the sync of the library on start.
+struct Prefetch
+{
+    std::shared_ptr<SyncState> state;
+    //! Set when the listing ended before fetchTracks() asked for it
+    bool done{false};
+    std::optional<TrackList> tracks;
+};
+
 //! Reads a page of the song listing from the reply @p body, in any thread.
 static SongPage readSongPage(const std::optional<QByteArray>& body, ApiError error, const QString& libraryPath)
 {
@@ -143,10 +152,35 @@ void SubsonicProvider::fetchTracks(const LibraryInfo& library, FetchCallback cal
         return;
     }
 
+    const auto fetched
+        = [this, libraryPath = library.path, callback = std::move(callback)](std::optional<TrackList> tracks) {
+              if(tracks) {
+                  Q_EMIT tracksFetched(libraryPath);
+              }
+              callback(std::move(tracks));
+          };
+
+    // The first fetch takes over the listing started with the account; a failed one is tried again
+    if(const auto node = m_prefetches.extract(library.path)) {
+        const auto& prefetch = node.mapped();
+        if(!prefetch->done) {
+            prefetch->state->callback = fetched;
+            prefetch->state->progress = progress;
+            if(!prefetch->state->tracks.empty()) {
+                progress(static_cast<int>(prefetch->state->tracks.size()));
+            }
+            return;
+        }
+        if(prefetch->tracks) {
+            fetched(std::move(prefetch->tracks));
+            return;
+        }
+    }
+
     auto state         = std::make_shared<SyncState>();
     state->libraryPath = library.path;
     state->account     = *account;
-    state->callback    = std::move(callback);
+    state->callback    = fetched;
     state->progress    = std::move(progress);
     fetchServerInfo(library.path, *account, [this, state]() {
         state->romanization = hasRomanization(state->libraryPath);
@@ -267,7 +301,28 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
         const std::scoped_lock lock{m_mutex};
         m_accounts[libraryPath] = account;
     }
-    fetchServerInfo(libraryPath, account);
+
+    // The library syncs with its server on every start, so the listing starts now, while the app loads, and the
+    // sync's fetchTracks() takes it over
+    auto prefetch      = std::make_shared<Prefetch>();
+    auto state         = std::make_shared<SyncState>();
+    state->libraryPath = libraryPath;
+    state->account     = account;
+    state->callback    = [weak = std::weak_ptr{prefetch}](std::optional<TrackList> tracks) {
+        if(const auto unclaimed = weak.lock()) {
+            unclaimed->done   = true;
+            unclaimed->tracks = std::move(tracks);
+        }
+    };
+    state->progress = [](int /*fetched*/) {
+    };
+    prefetch->state           = state;
+    m_prefetches[libraryPath] = prefetch;
+
+    fetchServerInfo(libraryPath, account, [this, state]() {
+        state->romanization = hasRomanization(state->libraryPath);
+        fetchSongs(state);
+    });
 }
 
 bool SubsonicProvider::saveAccount(const QString& libraryPath, const Account& account)
@@ -280,6 +335,7 @@ bool SubsonicProvider::saveAccount(const QString& libraryPath, const Account& ac
     if(!m_accountStore.save(accountKey(libraryPath), values)) {
         return false;
     }
+    m_prefetches.erase(libraryPath);
 
     const std::scoped_lock lock{m_mutex};
     m_accounts[libraryPath] = account;
@@ -289,6 +345,7 @@ bool SubsonicProvider::saveAccount(const QString& libraryPath, const Account& ac
 void SubsonicProvider::removeAccount(const QString& libraryPath)
 {
     std::ignore = m_accountStore.remove(accountKey(libraryPath), accountFields());
+    m_prefetches.erase(libraryPath);
 
     const std::scoped_lock lock{m_mutex};
     m_accounts.erase(libraryPath);
@@ -487,7 +544,6 @@ void SubsonicProvider::finishSync(const std::shared_ptr<SyncState>& state)
             qCWarning(SUBSONIC) << "Failed to list starred albums and artists:" << error.message;
         }
         qCInfo(SUBSONIC) << "Fetched" << state->tracks.size() << "songs from" << state->libraryPath;
-        Q_EMIT tracksFetched(state->libraryPath);
         state->callback(std::move(state->tracks));
     });
 }
