@@ -362,26 +362,41 @@ bool LibraryScanSession::syncLibrary(const LibraryInfo& library, const TrackList
         existingTracks.emplace(track.filepath(), track);
     }
 
-    // Stats are stored once per tag hash, so songs the provider lists with the same tags share them.
-    // Each gets the star and rating of them all; otherwise every sync sees the ones the row can't
-    // match as changed.
+    // Stats are stored once per tag hash, so songs the provider lists with the same tags share one row. It keeps the
+    // earliest added and first played times, the latest last played time and the highest play count of the stored
+    // songs and the provider's, and the provider's star and rating. Each song gets the row's values, as plays do;
+    // otherwise every sync sees the ones the row can't match as changed.
     struct SharedStats
     {
+        uint64_t addedTime{0};
+        uint64_t firstPlayed{0};
+        uint64_t lastPlayed{0};
+        int playCount{0};
         bool loved{false};
         float rating{-1};
     };
+    const auto earliest = [](uint64_t time, uint64_t other) {
+        return time == 0 || (other != 0 && other < time) ? other : time;
+    };
+    const auto addTimes = [&earliest](SharedStats& shared, const Track& track) {
+        shared.addedTime   = earliest(shared.addedTime, track.addedTime());
+        shared.firstPlayed = earliest(shared.firstPlayed, track.firstPlayed());
+        shared.lastPlayed  = std::max(shared.lastPlayed, track.lastPlayed());
+        shared.playCount   = std::max(shared.playCount, track.playCount());
+    };
+
     TrackList syncTracks{providerTracks};
     std::unordered_map<QString, SharedStats> sharedStats;
     for(Track& track : syncTracks) {
         track.generateHash();
         SharedStats& shared = sharedStats[track.hash()];
-        shared.loved        = shared.loved || track.isLoved();
-        shared.rating       = std::max(shared.rating, track.rating());
+        addTimes(shared, track);
+        if(const auto existingIt = existingTracks.find(track.filepath()); existingIt != existingTracks.cend()) {
+            addTimes(shared, existingIt->second);
+        }
+        shared.loved  = shared.loved || track.isLoved();
+        shared.rating = std::max(shared.rating, track.rating());
     }
-
-    const auto earliest = [](uint64_t time, uint64_t other) {
-        return time == 0 || (other != 0 && other < time) ? other : time;
-    };
 
     std::set<QString> seenPaths;
     const auto now = static_cast<uint64_t>(QDateTime::currentMSecsSinceEpoch());
@@ -396,6 +411,10 @@ bool LibraryScanSession::syncLibrary(const LibraryInfo& library, const TrackList
         track.setMetadataWasRead(true);
         track.clearWasModified();
         const SharedStats& shared = sharedStats.at(track.hash());
+        track.setAddedTime(shared.addedTime);
+        track.setFirstPlayed(shared.firstPlayed);
+        track.setLastPlayed(shared.lastPlayed);
+        track.setPlayCount(shared.playCount);
         track.setLoved(shared.loved);
         track.setRating(shared.rating);
 
@@ -403,13 +422,7 @@ bool LibraryScanSession::syncLibrary(const LibraryInfo& library, const TrackList
             Track existing{existingIt->second};
             existing.clearWasModified();
 
-            // Keep what the stored row keeps over the provider's values: the earliest added and first
-            // played times, the latest last played time and the highest play count
             track.setId(existing.id());
-            track.setAddedTime(earliest(track.addedTime(), existing.addedTime()));
-            track.setFirstPlayed(earliest(track.firstPlayed(), existing.firstPlayed()));
-            track.setLastPlayed(std::max(track.lastPlayed(), existing.lastPlayed()));
-            track.setPlayCount(std::max(track.playCount(), existing.playCount()));
             if(!track.sameDataAs(existing)) {
                 m_writer.updateTrack(track);
             }
