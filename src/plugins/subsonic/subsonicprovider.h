@@ -105,6 +105,8 @@ Q_SIGNALS:
     void serverInfoChanged(const QString& libraryPath);
 
 private:
+    //! Drops the listing loadAccount() started for @p libraryPath, unless a sync took it over.
+    void dropPrefetch(const QString& libraryPath);
     void finishSync(const std::shared_ptr<SyncState>& state);
 
     void fetchSongs(const std::shared_ptr<SyncState>& state);
