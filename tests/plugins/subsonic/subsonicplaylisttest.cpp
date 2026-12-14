@@ -170,8 +170,9 @@ public:
 
     [[nodiscard]] qsizetype unanswered() const
     {
-        return std::ssize(calls) - std::accumulate(answers.cbegin(), answers.cend(), 0,
-                                                   [](int sum, const auto& answer) { return sum + answer.second; });
+        return std::ssize(calls)
+             - std::accumulate(answers.cbegin(), answers.cend(), 0,
+                               [](int sum, const auto& answer) { return sum + answer.second; });
     }
 
     [[nodiscard]] bool changed() const
@@ -222,7 +223,8 @@ private:
         return params.allQueryItemValues(key, QUrl::FullyDecoded);
     }
 
-    //! What getPlaylists says about the playlist @p id. Its "changed" changes with the playlist, as a server's date does.
+    //! What getPlaylists says about the playlist @p id. Its "changed" changes with the playlist, as a server's date
+    //! does.
     QJsonObject playlistSummary(const QString& id) const
     {
         const ServerPlaylist& playlist = playlists.at(id);
@@ -412,9 +414,8 @@ protected:
     {
         const int before = m_server->answers[u"getPlaylists"_s];
         m_mirror->syncPlaylists(m_libraryPath);
-        ASSERT_TRUE(waitFor([this, before]() {
-            return m_server->answers[u"getPlaylists"_s] > before && m_server->unanswered() == 0;
-        }));
+        ASSERT_TRUE(waitFor(
+            [this, before]() { return m_server->answers[u"getPlaylists"_s] > before && m_server->unanswered() == 0; }));
         processEventsFor(50ms);
     }
 

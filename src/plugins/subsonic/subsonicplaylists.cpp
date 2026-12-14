@@ -581,8 +581,8 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                 }
                 m_provider->call(
                     libraryPath, u"getPlaylist"_s, params,
-                    [this, libraryPath, songsPrefix, tracksByPath, key, stamp](
-                        std::optional<QJsonObject> playlistResponse, ApiError playlistError) {
+                    [this, libraryPath, songsPrefix, tracksByPath, key,
+                     stamp](std::optional<QJsonObject> playlistResponse, ApiError playlistError) {
                         if(!playlistResponse) {
                             logError(u"getPlaylist"_s, playlistResponse, playlistError);
                             return;

@@ -355,8 +355,8 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
         if(knownRomanization == romanization) {
             return;
         }
-        std::ignore = m_accountStore.save(serverKey(state->libraryPath),
-                                          {{romanizationField, romanization ? u"1"_s : u"0"_s}});
+        std::ignore
+            = m_accountStore.save(serverKey(state->libraryPath), {{romanizationField, romanization ? u"1"_s : u"0"_s}});
         if(!knownRomanization) {
             state->romanization = romanization;
             fetchSongs(state);
