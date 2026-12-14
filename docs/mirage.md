@@ -387,17 +387,26 @@ code stays, so rebasing on fooyin stays cheap and a feature comes back by removi
 
 ## CI
 
-`.github/workflows/mirage.yml` builds Linux (upstream's Fedora, Debian and Ubuntu jobs) and Windows (amd64 and arm64)
-on every push to `mirage` and on demand, reusing upstream's `build-linux.yml` and `build-windows.yml`. Windows signing
-runs only where SignPath secrets exist, so the fork builds unsigned packages. The installer and portable zip are
-workflow artifacts (`mirage-windows-setup-<arch>`, `mirage-windows-portable-<arch>`). A release is a GitHub release
-tagged `mirage-<YYYY.MM.DD>` on a `mirage` commit: publishing it runs upstream's `build.yml`, whose `attach` job uploads
-the Linux, FreeBSD, AppImage, Windows, Flatpak and SDK packages (the fork renames the Windows, Flatpak and Windows SDK
-artifacts, so its download patterns carry the `mirage-` prefix). The packages keep upstream's version from
-`CMakeLists.txt`. Upstream's `build.yml` and clang-format check skip the `mirage` branch; the others only run on
-release or by hand.
-It also builds a Flatpak bundle for x86_64 and aarch64 (`build-flatpak.yml` with
-`dist/linux/flatpak/io.github.zakius.mirage.yaml`, on the KDE 6.11 runtime), uploaded as `mirage-flatpak-<arch>`. The
+mirage ships amd64 packages for one modern release of each format: a Fedora 45 RPM, an Ubuntu 26.04 DEB (26.10 has
+the same FFmpeg, ICU and TagLib, so it installs there too), the Flatpak and the AppImage for every other distribution,
+and the Windows installer and portable zip. A native package can't serve other releases: each links its own FFmpeg
+and ICU major versions. There are no arm64, macOS, FreeBSD or Linux SDK packages.
+
+`.github/workflows/mirage.yml` builds and tests every package in parallel jobs on GitHub's runners, for every pull
+request into `mirage` and every push to it. The Fedora, Ubuntu and AppImage packages build in docker through
+`ci/mirage/build.sh <target> <out-dir>`, which also runs locally: each in an image of its release with the build
+dependencies installed, whose layers stay in GHCR (`ghcr.io/zakius/mirage-cache:<target>`, written by pushes only),
+with upstream's `ci/` scripts and tests. Flatpak and Windows reuse upstream's `build-flatpak.yml` and
+`build-windows.yml`. Every job keeps its ccache (and Windows its vcpkg packages) in the Actions cache; pushes to
+`mirage` save it and pull requests restore it from there. Upstream's `build.yml` is disabled in the repository's
+Actions settings, so pull requests don't build twice; the clang-format check still runs.
+
+A release is a GitHub release tagged `mirage-<YYYY.MM.DD>` on a `mirage` commit. Publishing it builds nothing: the
+`attach` job waits for the build of the tagged commit's push and attaches its packages, so tag a commit whose build
+succeeded (a docs-only push builds nothing). The release run uses `mirage.yml` as of the tagged commit. The packages
+keep upstream's version from `CMakeLists.txt`. Windows signing runs only where SignPath secrets exist, so the fork's
+packages are unsigned.
+The Flatpak bundle (`dist/linux/flatpak/io.github.zakius.mirage.yaml`, on the KDE 6.11 runtime) is x86_64. The
 Flatpak has network, PulseAudio and PipeWire, Wayland with X11 as fallback, the MPRIS name
 `org.mpris.MediaPlayer2.mirage`, all devices (for the CD ripper, which libcdio and libcdio-paranoia are built for), the
 tray (`org.kde.StatusNotifierWatcher`) and the Discord IPC socket, and no access to music folders or removable media:
@@ -535,7 +544,6 @@ Limits:
 - An upload resumes only within the dialog's lifetime; closing it cancels the upload.
 - Uploads are one album (or one single) at a time, and `uploadCover` is not used: the server's cover comes from the
   release or the files.
-- The Windows arm64 build is not tested on Windows; x64 is (see above).
 - Playlists are read again only after a library sync (at start, or "Scan for changes"), so a playlist the server
   grows (oasis radio) lags until then.
 

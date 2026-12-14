@@ -1,3 +1,8 @@
+# Builds and tests mirage's packages in parallel jobs on GitHub's runners, for every pull request
+# into mirage and every push to it. Publishing a release attaches the packages that the push of the
+# tagged commit built, so nothing builds again. The Linux packages build in docker images
+# (ci/mirage/build.sh) whose layers stay in GHCR; every job keeps its compiler output in the
+# Actions cache, which pushes to mirage save and pull requests restore.
 name: Build mirage
 
 on:
@@ -8,11 +13,21 @@ on:
       - '*.md'
       - 'docs/**'
       - 'data/translations/**'
+  pull_request:
+    branches:
+      - mirage
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - 'data/translations/**'
+  release:
+    types: [published]
   workflow_dispatch:
 
+# A newer push cancels the build of the commit it replaces
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 permissions:
   actions: write # needed to remove superseded build caches
@@ -20,15 +35,126 @@ permissions:
 
 jobs:
   linux:
-    name: Build Linux
-    uses: ./.github/workflows/build-linux.yml
-    secrets: inherit
+    name: ${{ matrix.target }}
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # One modern release of each package format; other distributions take the Flatpak or the
+        # AppImage. Ubuntu 26.10 has the FFmpeg, ICU and TagLib of 26.04, so its package installs there too.
+        target:
+          - fedora-45
+          - ubuntu-resolute
+          - appimage
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
 
-  windows:
-    name: Build Windows
-    uses: ./.github/workflows/build-windows.yml
-    secrets: inherit
+      - name: Free disk space for the build image
+        # A Fedora build image takes about 3 GB, twice while buildx loads it into docker. Deleting
+        # these takes minutes, so it runs on while the image downloads and the build starts.
+        run: nohup sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache > /dev/null 2>&1 &
+
+      - name: Set up buildx
+        id: buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: mirage-ccache-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: mirage-ccache-${{ matrix.target }}-
+
+      - name: Build and test
+        env:
+          # docker build uses the default builder, whose docker driver can't keep a cache, without this
+          BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
+          MIRAGE_IMAGE_CACHE: ghcr.io/${{ github.repository }}-cache
+          MIRAGE_IMAGE_CACHE_WRITE: ${{ github.event_name == 'push' && '1' || '' }}
+          MIRAGE_CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: |
+          ci/mirage/build.sh "${{ matrix.target }}" packages
+          df -h /
+
+      - name: Save ccache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mirage-${{ matrix.target }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
 
   flatpak:
     name: Build Flatpak
+    if: github.event_name != 'release'
     uses: ./.github/workflows/build-flatpak.yml
+
+  windows:
+    name: Build Windows
+    if: github.event_name != 'release'
+    uses: ./.github/workflows/build-windows.yml
+    secrets: inherit
+
+  attach:
+    name: Attach to release
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Wait for the build of the tagged commit
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mirage.yml --event push --branch mirage \
+            --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo "::error::No push to mirage built $GITHUB_SHA: tag a mirage commit whose build succeeded"
+            exit 1
+          fi
+          if ! gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 60 --exit-status > /dev/null; then
+            echo "::error::The build of $GITHUB_SHA (run $run) did not succeed"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Download the packages
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.build.outputs.run }}
+          github-token: ${{ github.token }}
+          path: packages
+          merge-multiple: true
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l packages
+          gh release upload "${{ github.event.release.tag_name }}" packages/* --clobber --repo "$GITHUB_REPOSITORY"
