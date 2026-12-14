@@ -2093,6 +2093,8 @@ void PlaylistWidget::setupConnections()
     QObject::connect(m_coverProvider, &CoverProvider::coverAdded, this, &PlaylistWidget::updateVisibleCoverPins);
     QObject::connect(m_resetThrottler, &SignalThrottler::triggered, this, &PlaylistWidget::resetModel);
     // clang-format on
+    // A reset after a quiet spell, such as new search results, shows at once
+    m_resetThrottler->setLeadingEdge(true);
 
     m_styleProvider->subscribe(this, [this] {
         refreshViewStyle();
