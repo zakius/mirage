@@ -98,16 +98,16 @@ QStringList songIds(const Fooyin::Playlist* playlist, const QString& libraryPath
     return ids;
 }
 
-//! Returns what changes whenever the server playlist @p summary, from getPlaylists, changes; empty if the server does
-//! not say when it changed.
-QString changeStamp(const QJsonObject& summary)
+//! Returns what changes whenever the server playlist @p summary, from getPlaylists, changes or another @p user signs
+//! in, as owners may edit what others can't; empty if the server does not say when it changed.
+QString changeStamp(const QJsonObject& summary, const QString& user)
 {
     const QString changed = summary.value("changed"_L1).toString();
     if(changed.isEmpty()) {
         return {};
     }
     return QStringList{changed, summary.value("name"_L1).toString(), summary.value("owner"_L1).toString(),
-                       summary.value("readonly"_L1).toBool() ? u"1"_s : u"0"_s}
+                       summary.value("readonly"_L1).toBool() ? u"1"_s : u"0"_s, user.toCaseFolded()}
         .join('\n'_L1);
 }
 
@@ -546,6 +546,8 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
 
             const QString songsPrefix = libraryPath + u"/song/"_s;
             const auto localPlaylists = m_playlistHandler->playlists();
+            const auto account        = m_provider->accountForPath(libraryPath);
+            const QString user        = account ? account->username : QString{};
 
             for(const auto& value : toArray(response->value("playlists"_L1).toObject().value("playlist"_L1))) {
                 const QJsonObject summary = value.toObject();
@@ -564,7 +566,7 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                 // A playlist unchanged on the server since its entries were applied is not fetched again, unless
                 // the fetch would change it: some entries are no longer the library's tracks, or a read-only
                 // playlist was unlocked
-                const QString stamp = changeStamp(summary);
+                const QString stamp = changeStamp(summary, user);
                 const auto local    = std::ranges::find_if(
                     localPlaylists, [&key](const Playlist* candidate) { return playlistKey(candidate) == key; });
                 if(!stamp.isEmpty() && local != localPlaylists.cend()
