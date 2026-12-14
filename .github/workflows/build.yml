@@ -101,7 +101,7 @@ jobs:
       - name: Download SDK artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: sdk-*
+          pattern: '*sdk-*'
           path: ./artifacts
           merge-multiple: true
 
@@ -129,14 +129,14 @@ jobs:
       - name: Download Windows artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: windows-*
+          pattern: mirage-windows-*
           path: ./artifacts
           merge-multiple: true
 
       - name: Download Flatpak artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: flatpak-*
+          pattern: mirage-flatpak-*
           path: ./artifacts
           merge-multiple: true
 

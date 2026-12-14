@@ -390,8 +390,12 @@ code stays, so rebasing on fooyin stays cheap and a feature comes back by removi
 `.github/workflows/mirage.yml` builds Linux (upstream's Fedora, Debian and Ubuntu jobs) and Windows (amd64 and arm64)
 on every push to `mirage` and on demand, reusing upstream's `build-linux.yml` and `build-windows.yml`. Windows signing
 runs only where SignPath secrets exist, so the fork builds unsigned packages. The installer and portable zip are
-workflow artifacts (`mirage-windows-setup-<arch>`, `mirage-windows-portable-<arch>`); nothing is published as a release.
-Upstream's `build.yml` and clang-format check skip the `mirage` branch; the others only run on release or by hand.
+workflow artifacts (`mirage-windows-setup-<arch>`, `mirage-windows-portable-<arch>`). A release is a GitHub release
+tagged `mirage-<YYYY.MM.DD>` on a `mirage` commit: publishing it runs upstream's `build.yml`, whose `attach` job uploads
+the Linux, FreeBSD, AppImage, Windows, Flatpak and SDK packages (the fork renames the Windows, Flatpak and Windows SDK
+artifacts, so its download patterns carry the `mirage-` prefix). The packages keep upstream's version from
+`CMakeLists.txt`. Upstream's `build.yml` and clang-format check skip the `mirage` branch; the others only run on
+release or by hand.
 It also builds a Flatpak bundle for x86_64 and aarch64 (`build-flatpak.yml` with
 `dist/linux/flatpak/io.github.zakius.mirage.yaml`, on the KDE 6.11 runtime), uploaded as `mirage-flatpak-<arch>`. The
 Flatpak has network, PulseAudio and PipeWire, Wayland with X11 as fallback, the MPRIS name
