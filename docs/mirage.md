@@ -199,14 +199,14 @@ Subsonic API documentation.
   `kind`, so a server that ignores `kinds` works too, and a song without a pronunciation entry shows its main lyrics. A
   positive `offset` shows the lyrics sooner, as in LRC. When the name display changes, the playing track's lyrics are
   searched again, so the layers switch at once.
-- **Romanized names.** If `getOpenSubsonicExtensions` lists `romanization` v1 (asked when an account loads, is saved
-  and syncs), sync, search and `getPlaylist` send `romanization=both`. The sync on start goes by the answer from the
-  last start (`SubsonicServer/<library path>` in the account store), so its listing starts before the server answers;
-  if the answer changed, the songs are listed again. The `…Latin` fields of songs become extra tags,
-  named in `core/scripting/displayname.h`: `TITLELATIN`, `ALBUMLATIN`, `ARTISTLATIN` (one name per artist from
-  `artists[].nameLatin`, an artist without one keeping its name; or `artistLatin`), `TRACKARTISTLATIN` (the artists that
-  `%trackartist%` lists) and `ALBUMARTISTLATIN` (from `albumArtists[].nameLatin`, or `displayAlbumArtistLatin`). They
-  are set only where the server sends them.
+- **Romanized names.** If `getOpenSubsonicExtensions` lists `romanization` v1 (asked when an account loads, is saved and
+  syncs), sync, search and `getPlaylist` send `romanization=both`. A server that had the extension on the last start
+  (`SubsonicServer/<library path>` in the account store) is listed on start before it answers, with the parameter, which
+  a server that dropped the extension ignores; any other server's listing waits for the answer. The `…Latin` fields of
+  songs become extra tags, named in `core/scripting/displayname.h`: `TITLELATIN`, `ALBUMLATIN`, `ARTISTLATIN` (one name
+  per artist from `artists[].nameLatin`, an artist without one keeping its name; or `artistLatin`), `TRACKARTISTLATIN`
+  (the artists that `%trackartist%` lists) and `ALBUMARTISTLATIN` (from `albumArtists[].nameLatin`, or
+  `displayAlbumArtistLatin`). They are set only where the server sends them.
   - *Display.* The core script function `$display_name(original,romanized)` shows a name as the name display says:
     original, romanized, or "original (romanized)"; a missing romanized form shows the original. Given multiple values
     (`%<artist>%`), it pairs them one by one, so each artist keeps its own romanized name; a romanized tag that is

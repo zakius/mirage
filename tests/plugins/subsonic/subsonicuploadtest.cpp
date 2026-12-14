@@ -900,15 +900,15 @@ TEST_F(SubsonicUploadTest, TheListingOnStartAsksForTheNamesTheServerGaveLastTime
     EXPECT_TRUE(started.firstAsksRomanized);
     EXPECT_TRUE(started.lastListingRomanized);
 
-    // A server that dropped the extension gets listed again without it
+    // A server that dropped the extension ignores the parameter, and later starts ask it before they list
     m_server->romanizationExtension = false;
     started                         = start();
-    EXPECT_TRUE(started.firstAsksRomanized);
-    EXPECT_FALSE(started.lastListingRomanized);
+    EXPECT_EQ(u"search3"_s, started.firstCall);
+    EXPECT_TRUE(started.lastListingRomanized);
 
     started = start();
-    EXPECT_EQ(u"search3"_s, started.firstCall);
-    EXPECT_FALSE(started.firstAsksRomanized);
+    EXPECT_EQ(u"getUser"_s, started.firstCall);
+    EXPECT_FALSE(started.lastListingRomanized);
 }
 
 TEST_F(SubsonicUploadTest, ListingFailsWhenAPageFails)
