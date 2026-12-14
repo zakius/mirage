@@ -59,16 +59,16 @@ bool matchesWordBeginnings(const QString& foldedText, const QString& foldedQuery
         return false;
     }
 
-    const QStringList textWords = searchWords(foldedText);
-    for(const QString& queryWord : queryWords) {
-        const auto match = std::ranges::find_if(
-            textWords, [&queryWord](const QString& textWord) { return textWord.startsWith(queryWord); });
-        if(match == textWords.cend()) {
-            return false;
+    // Query words hold only letters and numbers, so a text word starts with one where the text holds it after a
+    // character that is neither, without splitting the text into words
+    return std::ranges::all_of(queryWords, [&foldedText](const QString& queryWord) {
+        for(qsizetype pos = foldedText.indexOf(queryWord); pos >= 0; pos = foldedText.indexOf(queryWord, pos + 1)) {
+            if(pos == 0 || !foldedText.at(pos - 1).isLetterOrNumber()) {
+                return true;
+            }
         }
-    }
-
-    return true;
+        return false;
+    });
 }
 } // namespace
 
@@ -142,8 +142,12 @@ bool TrackQueryFilter::matchesSearch(const QString& text, const QString& search,
         return true;
     }
 
-    const QString foldedText   = Utils::foldForSearch(text);
-    const QString foldedSearch = Utils::foldForSearch(search);
+    return matchesFoldedSearch(Utils::foldForSearch(text), Utils::foldForSearch(search), mode, phraseMatch);
+}
+
+bool TrackQueryFilter::matchesFoldedSearch(const QString& foldedText, const QString& foldedSearch,
+                                           ScriptSearchMode mode, bool phraseMatch)
+{
     if(phraseMatch) {
         return foldedText.contains(foldedSearch);
     }

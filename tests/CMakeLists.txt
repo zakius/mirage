@@ -130,6 +130,7 @@ fooyin_add_test(test_fysplitter gui/fysplittertest.cpp)
 fooyin_add_test(test_shortcutsmodel gui/shortcutsmodeltest.cpp ${CMAKE_SOURCE_DIR}/src/gui/settings/shortcuts/shortcutsmodel.cpp)
 fooyin_add_test(test_scriptformatter gui/scriptformattertest.cpp)
 fooyin_add_test(test_autoplaylist gui/autoplaylisttest.cpp)
+fooyin_add_test(test_librarysearchindex gui/librarysearchindextest.cpp)
 fooyin_add_test(test_filtercontroller gui/filters/filtercontrollertest.cpp)
 fooyin_add_test(test_filterpipeline gui/filters/filterpipelinetest.cpp)
 fooyin_add_test(

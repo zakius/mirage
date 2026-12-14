@@ -37,6 +37,7 @@ class PlaylistController;
 class PlaylistHandler;
 class SettingsManager;
 class SearchController;
+class LibrarySearchIndex;
 
 class SearchWidget : public FyWidget
 {
@@ -108,6 +109,7 @@ private:
     PlaylistHandler* m_playlistHandler;
     MusicLibrary* m_library;
     SettingsManager* m_settings;
+    std::shared_ptr<LibrarySearchIndex> m_libraryIndex;
 
     QBasicTimer m_searchTimer;
     QLineEdit* m_searchBox;
