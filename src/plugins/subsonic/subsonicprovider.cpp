@@ -22,11 +22,13 @@
 #include "rangestreamdevice.h"
 
 #include <core/network/networkaccessmanager.h>
+#include <utils/async.h>
 
 #include <QJsonArray>
 #include <QLoggingCategory>
 
 #include <deque>
+#include <map>
 #include <ranges>
 #include <set>
 
@@ -36,6 +38,8 @@ using namespace Qt::StringLiterals;
 
 constexpr auto Scheme   = "subsonic";
 constexpr auto PageSize = 500;
+//! Song pages asked ahead of the one being added, so the server prepares pages while earlier ones are read
+constexpr auto PagesAhead = 3;
 //! Songs asked for by a library search; servers such as oasis add songs the library does not hold.
 constexpr auto SearchSongCount = 50;
 //! Subsonic error code for a missing or empty required parameter.
@@ -69,6 +73,14 @@ void addRomanization(QUrlQuery& params, bool romanization)
 } // namespace
 
 namespace Fooyin::Subsonic {
+//! A page of the song listing, or the error the server or network reported instead.
+struct SongPage
+{
+    std::optional<ApiError> error;
+    //! The songs by id, in the server's order
+    std::vector<std::pair<QString, Track>> songs{};
+};
+
 struct SyncState
 {
     QString libraryPath;
@@ -81,7 +93,34 @@ struct SyncState
     std::set<QString> songIds;
     std::set<QString> listedAlbums;
     bool romanization{false};
+    //! Song pages read but not yet added, by offset; they are added in order
+    std::map<int, SongPage> songPages;
+    //! Songs per page the server sends, as far as known
+    int pageSize{PageSize};
+    int requestOffset{0};
+    int addedOffset{0};
+    //! Set once the song listing ended or failed, so answers still on the way are dropped
+    bool listed{false};
 };
+
+//! Reads a page of the song listing from the reply @p body, in any thread.
+static SongPage readSongPage(const std::optional<QByteArray>& body, ApiError error, const QString& libraryPath)
+{
+    if(!body) {
+        return {.error = error};
+    }
+    const auto response = parseResponse(*body, error);
+    if(!response) {
+        return {.error = error};
+    }
+
+    SongPage page;
+    for(const auto& song : toArray(response->value("searchResult3"_L1).toObject().value("song"_L1))) {
+        const QJsonObject object = song.toObject();
+        page.songs.emplace_back(object.value("id"_L1).toString(), songToTrack(object, libraryPath));
+    }
+    return page;
+}
 
 SubsonicProvider::SubsonicProvider(std::shared_ptr<NetworkAccessManager> network, DbConnectionPoolPtr dbPool,
                                    QObject* parent)
@@ -111,7 +150,7 @@ void SubsonicProvider::fetchTracks(const LibraryInfo& library, FetchCallback cal
     state->progress    = std::move(progress);
     fetchServerInfo(library.path, *account, [this, state]() {
         state->romanization = hasRomanization(state->libraryPath);
-        fetchSongs(state, 0);
+        fetchSongs(state);
     });
 }
 
@@ -453,54 +492,88 @@ void SubsonicProvider::finishSync(const std::shared_ptr<SyncState>& state)
     });
 }
 
-void SubsonicProvider::fetchSongs(const std::shared_ptr<SyncState>& state, int offset)
+void SubsonicProvider::fetchSongs(const std::shared_ptr<SyncState>& state)
 {
-    QUrlQuery params;
-    // Servers commonly accept a literal pair of quotes as the "match everything" query
-    params.addQueryItem(u"query"_s, uR"("")"_s);
-    params.addQueryItem(u"artistCount"_s, u"0"_s);
-    params.addQueryItem(u"albumCount"_s, u"0"_s);
-    params.addQueryItem(u"songCount"_s, QString::number(PageSize));
-    params.addQueryItem(u"songOffset"_s, QString::number(offset));
-    addRomanization(params, state->romanization);
+    while(!state->listed && state->requestOffset < state->addedOffset + (PagesAhead * state->pageSize)) {
+        const int offset = state->requestOffset;
+        state->requestOffset += state->pageSize;
 
-    call(state->account, u"search3"_s, params,
-         [this, state, offset](std::optional<QJsonObject> response, ApiError error) {
-             if(!response) {
-                 if(offset == 0 && error.code == MissingParameterCode) {
-                     // Not every server lists all songs for an empty query
-                     qCInfo(SUBSONIC) << "search3 failed, listing albums instead:" << error.message;
-                     fetchAlbumList(state, 0);
-                 }
-                 else {
-                     qCWarning(SUBSONIC) << "Failed to list songs:" << error.message;
-                     state->callback({});
-                 }
-                 return;
-             }
+        QUrlQuery params;
+        // Servers commonly accept a literal pair of quotes as the "match everything" query
+        params.addQueryItem(u"query"_s, uR"("")"_s);
+        params.addQueryItem(u"artistCount"_s, u"0"_s);
+        params.addQueryItem(u"albumCount"_s, u"0"_s);
+        params.addQueryItem(u"songCount"_s, QString::number(PageSize));
+        params.addQueryItem(u"songOffset"_s, QString::number(offset));
+        addRomanization(params, state->romanization);
 
-             // Servers may cap songCount, so pages are asked until one adds nothing; a server that ignores songOffset
-             // sends the same songs again
-             bool added{false};
-             const QJsonArray songs = toArray(response->value("searchResult3"_L1).toObject().value("song"_L1));
-             for(const auto& song : songs) {
-                 if(state->songIds.emplace(song.toObject().value("id"_L1).toString()).second) {
-                     state->tracks.push_back(songToTrack(song.toObject(), state->libraryPath));
-                     added = true;
-                 }
-             }
+        // Parsing a page and building its tracks takes a while, so a worker does it and the main thread stays free
+        requestBody(m_network.get(), state->account, u"search3"_s, params, this,
+                    [this, state, offset](std::optional<QByteArray> body, const ApiError& error) {
+                        Utils::asyncExec([body = std::move(body), error, libraryPath = state->libraryPath]() {
+                            return readSongPage(body, error, libraryPath);
+                        }).then(this, [this, state, offset](SongPage page) {
+                            if(!state->listed) {
+                                state->songPages.try_emplace(offset, std::move(page));
+                                addSongPages(state);
+                            }
+                        });
+                    });
+    }
+}
 
-             if(added) {
-                 state->progress(static_cast<int>(state->tracks.size()));
-                 fetchSongs(state, offset + static_cast<int>(songs.size()));
-             }
-             else if(state->tracks.empty()) {
-                 fetchAlbumList(state, 0);
-             }
-             else {
-                 finishSync(state);
-             }
-         });
+void SubsonicProvider::addSongPages(const std::shared_ptr<SyncState>& state)
+{
+    for(auto it = state->songPages.find(state->addedOffset); it != state->songPages.end();
+        it      = state->songPages.find(state->addedOffset)) {
+        const SongPage page = std::move(it->second);
+        state->songPages.erase(it);
+
+        if(page.error) {
+            state->listed = true;
+            if(state->addedOffset == 0 && page.error->code == MissingParameterCode) {
+                // Not every server lists all songs for an empty query
+                qCInfo(SUBSONIC) << "search3 failed, listing albums instead:" << page.error->message;
+                fetchAlbumList(state, 0);
+            }
+            else {
+                qCWarning(SUBSONIC) << "Failed to list songs:" << page.error->message;
+                state->callback({});
+            }
+            return;
+        }
+
+        // Servers may cap songCount, so pages are asked until one adds nothing; a server that ignores songOffset
+        // sends the same songs again
+        bool added{false};
+        for(const auto& [id, track] : page.songs) {
+            if(state->songIds.emplace(id).second) {
+                state->tracks.push_back(track);
+                added = true;
+            }
+        }
+        if(!added) {
+            state->listed = true;
+            if(state->tracks.empty()) {
+                fetchAlbumList(state, 0);
+            }
+            else {
+                finishSync(state);
+            }
+            return;
+        }
+
+        state->progress(static_cast<int>(state->tracks.size()));
+        const auto count = static_cast<int>(page.songs.size());
+        state->addedOffset += count;
+        // A page of another size than asked for sets where the next pages start; pages asked already stay valid, as
+        // a page holds the songs from its offset on
+        if(count != state->pageSize) {
+            state->pageSize      = count;
+            state->requestOffset = state->addedOffset;
+        }
+    }
+    fetchSongs(state);
 }
 
 void SubsonicProvider::fetchAlbumList(const std::shared_ptr<SyncState>& state, int offset)
