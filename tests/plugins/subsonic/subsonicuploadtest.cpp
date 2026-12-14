@@ -155,6 +155,7 @@ public:
     using NetworkAccessManager::NetworkAccessManager;
 
     bool uploadExtension{true};
+    bool romanizationExtension{false};
     bool uploadRole{true};
     bool albumExists{false};
     //! search3 answers every page with the first songs.
@@ -236,6 +237,9 @@ private:
             QJsonArray extensions{QJsonObject{{u"name"_s, u"songLyrics"_s}, {u"versions"_s, QJsonArray{1}}}};
             if(uploadExtension) {
                 extensions.append(QJsonObject{{u"name"_s, u"upload"_s}, {u"versions"_s, QJsonArray{1}}});
+            }
+            if(romanizationExtension) {
+                extensions.append(QJsonObject{{u"name"_s, u"romanization"_s}, {u"versions"_s, QJsonArray{1}}});
             }
             return ok({{u"openSubsonicExtensions"_s, extensions}});
         }
@@ -852,6 +856,59 @@ TEST_F(SubsonicUploadTest, TheSyncOnStartUsesTheListingStartedWithTheAccount)
     ASSERT_TRUE(tracks.has_value());
     EXPECT_EQ(250, tracks->size());
     EXPECT_EQ(3 * pages, asked(u"search3"_s));
+}
+
+TEST_F(SubsonicUploadTest, TheListingOnStartAsksForTheNamesTheServerGaveLastTime)
+{
+    const QString dbPath = m_dir.filePath(u"mirage.db"_s);
+    struct Start
+    {
+        QString firstCall;
+        bool firstAsksRomanized{false};
+        bool lastListingRomanized{false};
+    };
+    const auto start = [this, &dbPath]() {
+        const auto before = m_server->calls.size();
+        QElapsedTimer sinceLoad;
+        const auto tracks = fetchAll(m_server, m_account, dbPath, nullptr, true, [&sinceLoad]() {
+            if(!sinceLoad.isValid()) {
+                sinceLoad.start();
+            }
+            return sinceLoad.elapsed() > 100;
+        });
+        EXPECT_TRUE(tracks.has_value());
+        EXPECT_EQ(250, tracks.value_or(TrackList{}).size());
+
+        Start result{.firstCall = m_server->calls.value(before)};
+        const auto romanized = [this](qsizetype call) {
+            return m_server->queries.at(static_cast<size_t>(call)).hasQueryItem(u"romanization"_s);
+        };
+        result.firstAsksRomanized   = romanized(before);
+        result.lastListingRomanized = romanized(m_server->calls.lastIndexOf(u"search3"_s));
+        return result;
+    };
+
+    // The first start asks the server before it lists
+    m_server->romanizationExtension = true;
+    Start started                   = start();
+    EXPECT_EQ(u"getUser"_s, started.firstCall);
+    EXPECT_TRUE(started.lastListingRomanized);
+
+    // Later starts list at once
+    started = start();
+    EXPECT_EQ(u"search3"_s, started.firstCall);
+    EXPECT_TRUE(started.firstAsksRomanized);
+    EXPECT_TRUE(started.lastListingRomanized);
+
+    // A server that dropped the extension gets listed again without it
+    m_server->romanizationExtension = false;
+    started                         = start();
+    EXPECT_TRUE(started.firstAsksRomanized);
+    EXPECT_FALSE(started.lastListingRomanized);
+
+    started = start();
+    EXPECT_EQ(u"search3"_s, started.firstCall);
+    EXPECT_FALSE(started.firstAsksRomanized);
 }
 
 TEST_F(SubsonicUploadTest, ListingFailsWhenAPageFails)
