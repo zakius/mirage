@@ -326,48 +326,35 @@ void SubsonicProvider::loadAccount(const QString& libraryPath)
     prefetch->state           = state;
     m_prefetches[libraryPath] = prefetch;
 
-    // The listing asks for romanized names only from servers with the extension. The answer the server gave on the
-    // last start lets it start before the server's info, while the app is still loading.
+    // The listing asks for romanized names only from servers with the extension. A server that had it on the last start
+    // most likely still has it, so its listing starts now, while the app loads; a server that dropped it ignores the
+    // parameter. Any other server's listing waits for its answer.
     const QString romanizationField = QString::fromLatin1(RomanizationField);
-    std::optional<bool> knownRomanization;
+    bool hadRomanization{false};
     if(const auto server = m_accountStore.load(serverKey(libraryPath), {romanizationField})) {
-        if(const auto it = server->find(romanizationField); it != server->cend() && !it->second.isEmpty()) {
-            knownRomanization = it->second == "1"_L1;
-        }
+        const auto it   = server->find(romanizationField);
+        hadRomanization = it != server->cend() && it->second == "1"_L1;
     }
-    if(knownRomanization) {
-        state->romanization = *knownRomanization;
+    if(hadRomanization) {
+        state->romanization = true;
         {
             // Kept when the server can't be reached
             const std::scoped_lock lock{m_mutex};
-            if(*knownRomanization) {
-                m_romanization.emplace(libraryPath);
-            }
-            else {
-                m_romanization.erase(libraryPath);
-            }
+            m_romanization.emplace(libraryPath);
         }
         fetchSongs(state);
     }
 
-    fetchServerInfo(libraryPath, account, [this, state, knownRomanization, romanizationField]() {
+    fetchServerInfo(libraryPath, account, [this, state, hadRomanization, romanizationField]() {
+        // A server that can't be reached keeps what was known
         const bool romanization = hasRomanization(state->libraryPath);
-        if(knownRomanization == romanization) {
-            return;
+        if(romanization != hadRomanization) {
+            std::ignore = m_accountStore.save(serverKey(state->libraryPath),
+                                              {{romanizationField, romanization ? u"1"_s : u"0"_s}});
         }
-        std::ignore
-            = m_accountStore.save(serverKey(state->libraryPath), {{romanizationField, romanization ? u"1"_s : u"0"_s}});
-        if(!knownRomanization) {
+        if(!hadRomanization) {
             state->romanization = romanization;
             fetchSongs(state);
-            return;
-        }
-        // The listing asked for the other names, so the sync lists the songs again. A sync that already took the
-        // listing over keeps it, and the next start asks for the right names.
-        const auto it = m_prefetches.find(state->libraryPath);
-        if(it != m_prefetches.end() && it->second->state == state) {
-            state->listed = true;
-            m_prefetches.erase(it);
         }
     });
 }
