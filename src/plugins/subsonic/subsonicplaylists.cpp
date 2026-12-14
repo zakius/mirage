@@ -42,6 +42,8 @@ constexpr auto PlaylistProperty = "SubsonicPlaylist";
 constexpr auto UnsavedProperty = "SubsonicUnsaved";
 //! Set on mirrored playlists the server does not let this user change, such as another user's.
 constexpr auto ReadOnlyProperty = "SubsonicReadOnly";
+//! What the server's playlist list said about a mirrored playlist when its entries were last applied.
+constexpr auto ChangedProperty  = "SubsonicChanged";
 constexpr int NotAuthorizedCode = 50;
 constexpr int NotFoundCode      = 70;
 //! Song ids per request where they go in the URL, so that servers and proxies accept its length.
@@ -94,6 +96,37 @@ QStringList songIds(const Fooyin::Playlist* playlist, const QString& libraryPath
         }
     }
     return ids;
+}
+
+//! Returns what changes whenever the server playlist @p summary, from getPlaylists, changes; empty if the server does
+//! not say when it changed.
+QString changeStamp(const QJsonObject& summary)
+{
+    const QString changed = summary.value("changed"_L1).toString();
+    if(changed.isEmpty()) {
+        return {};
+    }
+    return QStringList{changed, summary.value("name"_L1).toString(), summary.value("owner"_L1).toString(),
+                       summary.value("readonly"_L1).toBool() ? u"1"_s : u"0"_s}
+        .join('\n'_L1);
+}
+
+//! True if the entries of @p playlist that are songs of the server are @p songCount tracks of @p libraryByPath.
+bool holdsLibraryTracks(const Fooyin::Playlist* playlist, const QString& songsPrefix,
+                        const std::unordered_map<QString, Fooyin::Track>& libraryByPath, int songCount)
+{
+    int songs{0};
+    for(const Fooyin::Track& track : playlist->tracks()) {
+        if(!track.filepath().startsWith(songsPrefix)) {
+            continue;
+        }
+        const auto it = libraryByPath.find(track.filepath());
+        if(it == libraryByPath.cend() || it->second.id() != track.id()) {
+            return false;
+        }
+        ++songs;
+    }
+    return songs == songCount;
 }
 
 void logError(const QString& method, const std::optional<QJsonObject>& response,
@@ -222,7 +255,12 @@ void PlaylistMirror::syncAllPlaylists()
 
 void PlaylistMirror::playlistEdited(Playlist* playlist)
 {
-    if(m_applyingServerChanges || !playlist || isReadOnly(playlist)) {
+    if(m_applyingServerChanges || !playlist) {
+        return;
+    }
+    // The next sync fetches the playlist, so it undoes edits the server does not take
+    playlist->removeExtraProperty(QString::fromLatin1(ChangedProperty));
+    if(isReadOnly(playlist)) {
         return;
     }
     const QString key = playlistKey(playlist);
@@ -380,6 +418,7 @@ void PlaylistMirror::linkPlaylist(const UId& id, const QString& server, const QS
 
     const QString key = server + u"/playlist/"_s + serverId;
     playlist->setExtraProperty(QString::fromLatin1(PlaylistProperty), key);
+    playlist->removeExtraProperty(QString::fromLatin1(ChangedProperty));
     m_linkedAt[key] = ++m_links;
 
     // Send edits made while the playlist was being created
@@ -505,15 +544,33 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                 }
             }
 
+            const QString songsPrefix = libraryPath + u"/song/"_s;
+            const auto localPlaylists = m_playlistHandler->playlists();
+
             for(const auto& value : toArray(response->value("playlists"_L1).toObject().value("playlist"_L1))) {
-                const QString id = value.toObject().value("id"_L1).toVariant().toString();
-                serverKeys.emplace(keyPrefix + id);
-                if(isResultsPlaylist(value.toObject().value("name"_L1).toString())) {
+                const QJsonObject summary = value.toObject();
+                const QString id          = summary.value("id"_L1).toVariant().toString();
+                const QString key         = keyPrefix + id;
+                serverKeys.emplace(key);
+                if(isResultsPlaylist(summary.value("name"_L1).toString())) {
                     continue;
                 }
 
-                if(m_pendingDeletes.contains(keyPrefix + id)) {
-                    deletePlaylist(keyPrefix + id);
+                if(m_pendingDeletes.contains(key)) {
+                    deletePlaylist(key);
+                    continue;
+                }
+
+                // A playlist unchanged on the server since its entries were applied is not fetched again, unless
+                // the fetch would change it: some entries are no longer the library's tracks, or a read-only
+                // playlist was unlocked
+                const QString stamp = changeStamp(summary);
+                const auto local    = std::ranges::find_if(
+                    localPlaylists, [&key](const Playlist* candidate) { return playlistKey(candidate) == key; });
+                if(!stamp.isEmpty() && local != localPlaylists.cend()
+                   && (*local)->extraProperties().value(QString::fromLatin1(ChangedProperty)) == stamp
+                   && holdsLibraryTracks(*local, songsPrefix, *tracksByPath, summary.value("songCount"_L1).toInt())
+                   && ((*local)->isLocked() || !isReadOnly(*local))) {
                     continue;
                 }
 
@@ -524,7 +581,7 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
                 }
                 m_provider->call(
                     libraryPath, u"getPlaylist"_s, params,
-                    [this, libraryPath, tracksByPath, key = QString{keyPrefix + id}](
+                    [this, libraryPath, songsPrefix, tracksByPath, key, stamp](
                         std::optional<QJsonObject> playlistResponse, ApiError playlistError) {
                         if(!playlistResponse) {
                             logError(u"getPlaylist"_s, playlistResponse, playlistError);
@@ -583,19 +640,20 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
 
                         const QScopedValueRollback applying{m_applyingServerChanges, true};
 
-                        const auto setReadOnly = [readOnly](Playlist* target) {
+                        const auto setServerProperties = [readOnly, &stamp](Playlist* target) {
                             if(readOnly) {
                                 target->setExtraProperty(QString::fromLatin1(ReadOnlyProperty), u"1"_s);
                             }
                             else {
                                 target->removeExtraProperty(QString::fromLatin1(ReadOnlyProperty));
                             }
+                            target->setExtraProperty(QString::fromLatin1(ChangedProperty), stamp);
                         };
 
                         if(existing == playlists.cend()) {
                             if(auto* created = m_playlistHandler->createNewPlaylist(name, tracks)) {
                                 created->setExtraProperty(QString::fromLatin1(PlaylistProperty), key);
-                                setReadOnly(created);
+                                setServerProperties(created);
                                 m_playlistHandler->setPlaylistLocked(created->id(), readOnly);
                             }
                             return;
@@ -603,14 +661,13 @@ void PlaylistMirror::syncPlaylists(const QString& libraryPath)
 
                         // fooyin refuses changes to locked playlists, so the lock is lifted to apply them
                         const bool locked = readOnly || ((*existing)->isLocked() && !isReadOnly(*existing));
-                        setReadOnly(*existing);
+                        setServerProperties(*existing);
                         m_playlistHandler->setPlaylistLocked((*existing)->id(), false);
 
                         if((*existing)->name() != name) {
                             m_playlistHandler->renamePlaylist((*existing)->id(), name);
                         }
                         // Entries the server cannot hold, such as local files, keep their place
-                        const QString songsPrefix = libraryPath + u"/song/"_s;
                         TrackList merged;
                         auto next = tracks.cbegin();
                         for(const Track& track : (*existing)->tracks()) {

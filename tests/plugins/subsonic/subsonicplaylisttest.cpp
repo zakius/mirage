@@ -152,10 +152,13 @@ public:
     using NetworkAccessManager::NetworkAccessManager;
 
     bool formPost{false};
+    //! Changes to existing playlists are refused, as for a user who may not change them.
+    bool refuseEdits{false};
     //! getPlaylists answers this much later, as a slow server would.
     std::chrono::milliseconds getPlaylistsDelay{0};
     std::map<QString, ServerPlaylist> playlists;
     std::vector<Call> calls;
+    std::map<QString, int> answers;
 
     [[nodiscard]] std::vector<Call> callsOf(const QString& method) const
     {
@@ -163,6 +166,12 @@ public:
         std::ranges::copy_if(calls, std::back_inserter(result),
                              [&method](const Call& call) { return call.method == method; });
         return result;
+    }
+
+    [[nodiscard]] qsizetype unanswered() const
+    {
+        return std::ssize(calls) - std::accumulate(answers.cbegin(), answers.cend(), 0,
+                                                   [](int sum, const auto& answer) { return sum + answer.second; });
     }
 
     [[nodiscard]] bool changed() const
@@ -188,7 +197,9 @@ protected:
         const QJsonObject response = handle(method, params);
         const QByteArray data
             = QJsonDocument{QJsonObject{{u"subsonic-response"_s, response}}}.toJson(QJsonDocument::Compact);
-        return new Reply(request, operation, data, method == "getPlaylists"_L1 ? getPlaylistsDelay : 0ms, this);
+        auto* reply = new Reply(request, operation, data, method == "getPlaylists"_L1 ? getPlaylistsDelay : 0ms, this);
+        QObject::connect(reply, &QNetworkReply::finished, this, [this, method]() { ++answers[method]; });
+        return reply;
     }
 
 private:
@@ -211,18 +222,27 @@ private:
         return params.allQueryItemValues(key, QUrl::FullyDecoded);
     }
 
-    QJsonObject playlistObject(const QString& id) const
+    //! What getPlaylists says about the playlist @p id. Its "changed" changes with the playlist, as a server's date does.
+    QJsonObject playlistSummary(const QString& id) const
     {
         const ServerPlaylist& playlist = playlists.at(id);
-        QJsonArray entries;
-        for(const QString& song : playlist.songs) {
-            entries.append(QJsonObject{{u"id"_s, song}, {u"title"_s, QString{u"Song "_s + song}}});
-        }
+        const QString changed = QString::number(qHash(QStringList{playlist.name, playlist.owner} + playlist.songs));
         return {{u"id"_s, id},
                 {u"name"_s, playlist.name},
                 {u"owner"_s, playlist.owner},
                 {u"songCount"_s, playlist.songs.size()},
-                {u"entry"_s, entries}};
+                {u"changed"_s, changed}};
+    }
+
+    QJsonObject playlistObject(const QString& id) const
+    {
+        QJsonArray entries;
+        for(const QString& song : playlists.at(id).songs) {
+            entries.append(QJsonObject{{u"id"_s, song}, {u"title"_s, QString{u"Song "_s + song}}});
+        }
+        QJsonObject playlist = playlistSummary(id);
+        playlist.insert(u"entry"_s, entries);
+        return playlist;
     }
 
     QJsonObject handle(const QString& method, const QUrlQuery& params)
@@ -242,7 +262,7 @@ private:
         if(method == "getPlaylists"_L1) {
             QJsonArray list;
             for(const auto& [playlistId, playlist] : playlists) {
-                list.append(QJsonObject{{u"id"_s, playlistId}, {u"name"_s, playlist.name}});
+                list.append(playlistSummary(playlistId));
             }
             return ok({{u"playlists"_s, QJsonObject{{u"playlist"_s, list}}}});
         }
@@ -257,6 +277,9 @@ private:
             if(!id.isEmpty()) {
                 if(!playlists.contains(id)) {
                     return error(70, u"Playlist not found"_s);
+                }
+                if(refuseEdits) {
+                    return error(50, u"Not authorized"_s);
                 }
                 playlists.at(id).songs = values(params, u"songId"_s);
                 return ok({{u"playlist"_s, playlistObject(id)}});
@@ -384,12 +407,13 @@ protected:
         Q_EMIT m_library->scanFinished(1, ScanRequest::Library, false);
     }
 
+    //! Syncs the server's playlists and waits until every request of the sync has its answer.
     void sync()
     {
-        const auto before = m_server->callsOf(u"getPlaylist"_s).size();
+        const int before = m_server->answers[u"getPlaylists"_s];
         m_mirror->syncPlaylists(m_libraryPath);
         ASSERT_TRUE(waitFor([this, before]() {
-            return m_server->callsOf(u"getPlaylist"_s).size() >= before + m_server->playlists.size();
+            return m_server->answers[u"getPlaylists"_s] > before && m_server->unanswered() == 0;
         }));
         processEventsFor(50ms);
     }
@@ -445,6 +469,54 @@ TEST_F(SubsonicPlaylistTest, RemovingTheServerLeavesItsPlaylistsAlone)
     processEventsFor(100ms);
     EXPECT_FALSE(m_server->changed());
     EXPECT_EQ((QStringList{u"1"_s, u"2"_s}), m_server->playlists.at(u"1"_s).songs);
+}
+
+TEST_F(SubsonicPlaylistTest, FetchesOnlyPlaylistsThatChanged)
+{
+    m_server->playlists[u"2"_s] = {.name = u"Other"_s, .songs = {u"3"_s}};
+    addServer();
+    ASSERT_EQ(2, m_server->callsOf(u"getPlaylist"_s).size());
+
+    sync();
+    EXPECT_EQ(2, m_server->callsOf(u"getPlaylist"_s).size());
+
+    m_server->playlists.at(u"1"_s).songs = {u"2"_s};
+    sync();
+    ASSERT_EQ(3, m_server->callsOf(u"getPlaylist"_s).size());
+    EXPECT_EQ(u"1"_s, m_server->callsOf(u"getPlaylist"_s).back().params.queryItemValue(u"id"_s));
+    ASSERT_EQ(1, playlistNamed(u"Mix"_s)->trackCount());
+    EXPECT_EQ(2, playlistNamed(u"Mix"_s)->tracks().front().id());
+
+    // A local edit is fetched again once sent, so a sync applies what the server made of it
+    m_handler->appendToPlaylist(playlistNamed(u"Other"_s)->id(), {libraryTrack(m_libraryPath, 1)});
+    ASSERT_TRUE(waitFor([this]() { return m_server->playlists.at(u"2"_s).songs.size() == 2; }));
+    sync();
+    EXPECT_EQ(4, m_server->callsOf(u"getPlaylist"_s).size());
+}
+
+TEST_F(SubsonicPlaylistTest, EditsTheServerRefusesAreUndone)
+{
+    m_server->refuseEdits = true;
+    addServer();
+    auto* playlist = playlistNamed(u"Mix"_s);
+    // As many songs as the server has, so only the edit tells them apart
+    m_handler->replacePlaylistTracks(playlist->id(), {libraryTrack(m_libraryPath, 1), libraryTrack(m_libraryPath, 3)});
+    ASSERT_TRUE(waitFor([this]() { return !m_server->callsOf(u"createPlaylist"_s).empty(); }));
+
+    ASSERT_TRUE(waitFor([playlist]() { return playlist->tracks().at(1).id() == 2; }));
+    sync();
+    EXPECT_EQ(2, playlist->tracks().at(1).id());
+    EXPECT_EQ((QStringList{u"1"_s, u"2"_s}), m_server->playlists.at(u"1"_s).songs);
+}
+
+TEST_F(SubsonicPlaylistTest, EntriesOfRemovedTracksComeBackOnSync)
+{
+    addServer();
+    m_handler->handleTracksDeleted({libraryTrack(m_libraryPath, 2)});
+    ASSERT_EQ(1, playlistNamed(u"Mix"_s)->trackCount());
+
+    sync();
+    EXPECT_EQ(2, playlistNamed(u"Mix"_s)->trackCount());
 }
 
 TEST_F(SubsonicPlaylistTest, RemovingUnavailableTracksIsNotAnEdit)
@@ -568,6 +640,18 @@ TEST_F(SubsonicPlaylistTest, ComparesOwnersWithoutCase)
     EXPECT_FALSE(playlistNamed(u"Mix"_s)->isLocked());
     ASSERT_NE(nullptr, playlistNamed(u"Bob's"_s));
     EXPECT_TRUE(playlistNamed(u"Bob's"_s)->isLocked());
+}
+
+TEST_F(SubsonicPlaylistTest, SyncsLockReadOnlyPlaylistsAgain)
+{
+    m_server->playlists[u"2"_s] = {.name = u"Bob's"_s, .owner = u"bob"_s, .songs = {u"3"_s}};
+    addServer();
+    auto* playlist = playlistNamed(u"Bob's"_s);
+    ASSERT_TRUE(playlist->isLocked());
+
+    m_handler->setPlaylistLocked(playlist->id(), false);
+    sync();
+    EXPECT_TRUE(playlist->isLocked());
 }
 
 TEST_F(SubsonicPlaylistTest, PlaylistsGoneFromTheServerAreRemoved)
