@@ -73,12 +73,21 @@ void SignalThrottler::setTimerType(Qt::TimerType timerType)
     Q_EMIT timerTypeChanged(timerType);
 }
 
+void SignalThrottler::setLeadingEdge(bool leadingEdge)
+{
+    m_leadingEdge = leadingEdge;
+}
+
 void SignalThrottler::throttle()
 {
     m_pendingEmit = true;
 
     if(!m_timer.isActive()) {
         m_timer.start(m_timeout, m_timerType, this);
+        if(m_leadingEdge) {
+            // Queued, so the calls of this event-loop turn still coalesce
+            QMetaObject::invokeMethod(this, &SignalThrottler::maybeEmitTriggered, Qt::QueuedConnection);
+        }
     }
 }
 

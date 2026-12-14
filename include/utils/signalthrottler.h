@@ -42,6 +42,9 @@ public:
     [[nodiscard]] Qt::TimerType timerType() const;
     void setTimerType(Qt::TimerType timerType);
 
+    // Emits on the next event-loop turn when idle instead of after the timeout; later calls still wait for it
+    void setLeadingEdge(bool leadingEdge);
+
 Q_SIGNALS:
     void triggered();
     void timeoutChanged(int timeout);
@@ -61,5 +64,6 @@ private:
     int m_timeout;
     Qt::TimerType m_timerType;
     bool m_pendingEmit;
+    bool m_leadingEdge{false};
 };
 } // namespace Fooyin
