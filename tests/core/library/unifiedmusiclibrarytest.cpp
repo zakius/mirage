@@ -655,45 +655,54 @@ TEST_F(UnifiedMusicLibraryTest, ProviderSongsWithTheSameTagsSyncUnchanged)
     context().libraryManager.reset();
     const LibraryInfo libraryInfo = context().libraryManager.libraryInfo(libraryId).value_or(LibraryInfo{});
 
-    // The same album twice on the server: one stats row holds both copies of a song
+    // The same album twice on the server: one stats row holds both copies of a song. The later copy is listed first.
     Track first = providerTrack(u"1"_s, u"One"_s);
     first.setAddedTime(1000);
     first.setLoved(true);
     Track second = providerTrack(u"2"_s, u"One"_s);
     second.setAddedTime(2000);
-    provider->tracks = TrackList{first, second};
+    provider->tracks = TrackList{second, first};
 
     const auto syncAndExpect = [&](const ScanSummaryCounts& expected) {
         QSignalSpy summarySpy{&context().library, &MusicLibrary::scanSummary};
         const ScanRequest request = context().library.refresh(libraryInfo);
         expectSummarySignal(waitForSignal(summarySpy), request.id, ScanRequest::Library, expected);
     };
+    const auto expectSharedStats = [&](int playCount) {
+        const TrackList tracks = context().library.libraryTracks();
+        ASSERT_EQ(tracks.size(), 2);
+        for(const Track& track : tracks) {
+            EXPECT_EQ(track.addedTime(), 1000);
+            EXPECT_EQ(track.playCount(), playCount);
+            EXPECT_EQ(track.lastPlayed(), tracks.front().lastPlayed());
+            EXPECT_TRUE(track.isLoved());
+        }
+    };
 
     syncAndExpect({.added = 2, .updated = 0, .removed = 0});
+    expectSharedStats(0);
+    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
 
+    // A play the server counted on one copy counts for both
+    first.setPlayCount(1);
+    first.setLastPlayed(3000);
+    provider->tracks = TrackList{second, first};
+    syncAndExpect({.added = 0, .updated = 2, .removed = 0});
+    expectSharedStats(1);
+
+    // A local play the server has not counted yet stays as stored
+    QSignalSpy statsSpy{&context().library, &MusicLibrary::tracksStatsChanged};
+    context().library.trackWasPlayed(context().library.libraryTracks().front());
+    waitForSignal(statsSpy);
+    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
+    expectSharedStats(2);
+
+    // Tracks reloaded from the database match too
     QSignalSpy loadedSpy{&context().library, &MusicLibrary::tracksLoaded};
     context().library.loadAllTracks();
     waitForSignal(loadedSpy);
-
     syncAndExpect({.added = 0, .updated = 0, .removed = 0});
-    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
-
-    for(const Track& track : context().library.libraryTracks()) {
-        EXPECT_EQ(track.addedTime(), 1000);
-        EXPECT_TRUE(track.isLoved());
-    }
-
-    // A local play the server has not counted yet stays as stored
-    Track played = context().library.libraryTracks().front();
-    played.setPlayCount(1);
-    played.setLastPlayed(5000);
-    QSignalSpy statsSpy{&context().library, &MusicLibrary::tracksStatsChanged};
-    context().library.updateTrackStats(played, Track::Stat::Playcount);
-    waitForSignal(statsSpy);
-
-    first.setLastPlayed(3000);
-    provider->tracks = TrackList{first, second};
-    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
+    expectSharedStats(2);
 }
 
 TEST_F(UnifiedMusicLibraryTest, ProviderSearchReturnsOnlyTracksOutsideTheLibrary)
