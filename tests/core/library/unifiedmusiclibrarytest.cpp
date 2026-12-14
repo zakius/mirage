@@ -643,6 +643,59 @@ TEST_F(UnifiedMusicLibraryTest, ProviderLibrarySyncStoresUpdatesAndRemovesTracks
     EXPECT_EQ(tracks.front().id(), storedTrack.id());
 }
 
+TEST_F(UnifiedMusicLibraryTest, ProviderSongsWithTheSameTagsSyncUnchanged)
+{
+    auto provider  = std::make_shared<FakeLibraryProvider>();
+    auto providers = std::make_shared<LibraryProviderRegistry>();
+    providers->addProvider(provider);
+    context().library.setLibraryProviders(providers);
+
+    const int libraryId = insertLibrary(context().dbPool, u"fake://server"_s, u"Server"_s);
+    ASSERT_GT(libraryId, 0);
+    context().libraryManager.reset();
+    const LibraryInfo libraryInfo = context().libraryManager.libraryInfo(libraryId).value_or(LibraryInfo{});
+
+    // The same album twice on the server: one stats row holds both copies of a song
+    Track first = providerTrack(u"1"_s, u"One"_s);
+    first.setAddedTime(1000);
+    first.setLoved(true);
+    Track second = providerTrack(u"2"_s, u"One"_s);
+    second.setAddedTime(2000);
+    provider->tracks = TrackList{first, second};
+
+    const auto syncAndExpect = [&](const ScanSummaryCounts& expected) {
+        QSignalSpy summarySpy{&context().library, &MusicLibrary::scanSummary};
+        const ScanRequest request = context().library.refresh(libraryInfo);
+        expectSummarySignal(waitForSignal(summarySpy), request.id, ScanRequest::Library, expected);
+    };
+
+    syncAndExpect({.added = 2, .updated = 0, .removed = 0});
+
+    QSignalSpy loadedSpy{&context().library, &MusicLibrary::tracksLoaded};
+    context().library.loadAllTracks();
+    waitForSignal(loadedSpy);
+
+    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
+    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
+
+    for(const Track& track : context().library.libraryTracks()) {
+        EXPECT_EQ(track.addedTime(), 1000);
+        EXPECT_TRUE(track.isLoved());
+    }
+
+    // A local play the server has not counted yet stays as stored
+    Track played = context().library.libraryTracks().front();
+    played.setPlayCount(1);
+    played.setLastPlayed(5000);
+    QSignalSpy statsSpy{&context().library, &MusicLibrary::tracksStatsChanged};
+    context().library.updateTrackStats(played, Track::Stat::Playcount);
+    waitForSignal(statsSpy);
+
+    first.setLastPlayed(3000);
+    provider->tracks = TrackList{first, second};
+    syncAndExpect({.added = 0, .updated = 0, .removed = 0});
+}
+
 TEST_F(UnifiedMusicLibraryTest, ProviderSearchReturnsOnlyTracksOutsideTheLibrary)
 {
     auto provider  = std::make_shared<FakeLibraryProvider>();
